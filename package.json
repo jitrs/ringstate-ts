@@ -6,7 +6,7 @@
   "homepage": "https://jitrs.github.io/ringstate-docs/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jitrs/ringstate-ts.git"
+    "url": "git+https://github.com/jitrs/ringstate-ts.git"
   },
   "type": "module",
   "main": "./dist/index.js",
@@ -19,7 +19,7 @@
     "./pkg/ringstate_ffi_bg.wasm": "./pkg/ringstate_ffi_bg.wasm"
   },
   "bin": {
-    "ringstate-lsp": "./bin/ringstate-lsp.mjs"
+    "ringstate-lsp": "bin/ringstate-lsp.mjs"
   },
   "files": [
     "dist",

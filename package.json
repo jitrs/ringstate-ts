@@ -1,6 +1,6 @@
 {
   "name": "ringstate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Unified streaming and live time-series and cross-sectional compute engine for TypeScript and WebAssembly",
   "license": "Apache-2.0",
   "homepage": "https://jitrs.github.io/ringstate-docs/",

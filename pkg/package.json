@@ -1,0 +1,34 @@
+{
+  "name": "ringstate",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./ringstate_ffi.d.ts",
+      "browser": "./web.js",
+      "node": "./node.js",
+      "default": "./bundler.js"
+    }
+  },
+  "types": "./ringstate_ffi.d.ts",
+  "files": [
+    "bundler.js",
+    "node.js",
+    "ringstate_ffi.d.ts",
+    "ringstate_ffi.js",
+    "ringstate_ffi.js.map",
+    "ringstate_ffi_bg.d.ts",
+    "ringstate_ffi_bg.js",
+    "ringstate_ffi_bg.wasm",
+    "ringstate_ffi_imports.d.ts",
+    "ringstate_ffi_imports.js",
+    "ringstate_ffi_imports.js.map",
+    "ringstate_ffi_node.d.ts",
+    "ringstate_ffi_node.js",
+    "ringstate_ffi_node.js.map",
+    "web.js"
+  ],
+  "dependencies": {
+    "@boltffi/runtime": "*"
+  }
+}

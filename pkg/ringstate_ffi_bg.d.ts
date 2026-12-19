@@ -1,0 +1,13 @@
+export declare function __wbg___wbindgen_debug_string_f249a2a76caa9a55(arg0: any, arg1: any): void;
+export declare function __wbg___wbindgen_is_undefined_be5b34249ff1fc15(arg0: any): boolean;
+export declare function __wbg___wbindgen_throw_4c88d8bf264fd984(arg0: any, arg1: any): void;
+export declare function __wbg_get_2080c49015e35254(): any;
+export declare function __wbg_instanceof_Performance_2b9444a94b6a603f(arg0: any): boolean;
+export declare function __wbg_now_043d245551b22f9c(arg0: any): any;
+export declare function __wbg_static_accessor_GLOBAL_THIS_003ee833af9699fc(): any;
+export declare function __wbg_static_accessor_GLOBAL_e4293fb22cbe77da(): any;
+export declare function __wbg_static_accessor_SELF_53bb20457401453d(): any;
+export declare function __wbg_static_accessor_WINDOW_b5e0810bfecb7feb(): any;
+export declare function __wbindgen_generic_0000000000000001(arg0: any, arg1: any): string;
+export declare function __wbindgen_init_externref_table(): void;
+export declare function __wbg_set_wasm(val: any): void;

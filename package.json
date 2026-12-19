@@ -1,0 +1,31 @@
+{
+  "name": "ringstate",
+  "version": "0.1.0",
+  "description": "Pure-Arrow TypeScript/WASM bindings for the RingState factor computation engine",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "pkg"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/e2e.mjs"
+  },
+  "dependencies": {
+    "@boltffi/runtime": "0.32.1",
+    "apache-arrow": "^21.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

@@ -30,5 +30,6 @@
   ],
   "dependencies": {
     "@boltffi/runtime": "*"
-  }
+  },
+  "license": "Apache-2.0"
 }

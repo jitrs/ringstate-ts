@@ -1,11 +1,13 @@
 import {
+  type Data,
   DataType,
-  Precision,
+  type Duration,
   RecordBatch,
   Schema,
   StructRow,
   Table,
   TimeUnit,
+  type Timestamp,
   type Vector,
   makeData,
   makeVector,
@@ -19,8 +21,28 @@ import ffiInit, {
   Plan as FfiPlan,
   StreamEngine as FfiStreamEngine,
   compile as ffiCompile,
+  lspAnalyze as ffiLspAnalyze,
+  lspComplete as ffiLspComplete,
+  lspHover as ffiLspHover,
+  lspListOperators as ffiLspListOperators,
+  lspSignatureHelp as ffiLspSignatureHelp,
   type CompileOptions as FfiCompileOptions,
+  type LspCompletionItem,
+  type LspDiagnostic,
+  type LspHover,
+  type LspOperatorDoc,
+  type LspParamInfo,
+  type LspSignatureHelp,
 } from "../pkg/ringstate_ffi.js";
+
+export type {
+  LspCompletionItem,
+  LspDiagnostic,
+  LspHover,
+  LspOperatorDoc,
+  LspParamInfo,
+  LspSignatureHelp,
+};
 
 export type WasmInput = BufferSource | Response | WebAssembly.Module;
 
@@ -46,10 +68,8 @@ export type LiveRowInput =
 
 export interface CompileOptions {
   readonly fastMath?: boolean;
-  readonly eggIterLimit?: number | null;
-  readonly eggNodeLimit?: number | null;
-  readonly entityCol?: string | null;
-  readonly timeCol?: string | null;
+  readonly optIterLimit?: number | null;
+  readonly optNodeLimit?: number | null;
 }
 
 export class RingStateError extends Error {
@@ -60,22 +80,33 @@ export class RingStateError extends Error {
 }
 
 let initialized = false;
+let initPromise: Promise<void> | null = null;
 
 /** Initialize the RingState WASM module (works in both Browser and Node.js). */
 export async function init(wasmInput?: WasmInput): Promise<void> {
-  if (initialized && wasmInput === undefined) return;
   if (wasmInput !== undefined) {
     await ffiInit(wasmInput);
-  } else {
-    const wasmUrl = new URL("../pkg/ringstate_ffi_bg.wasm", import.meta.url);
-    if (wasmUrl.protocol === "file:") {
-      const { readFile } = await import("node:fs/promises");
-      await ffiInit(await readFile(wasmUrl));
-    } else {
-      await ffiInit(await fetch(wasmUrl));
-    }
+    initialized = true;
+    return;
   }
-  initialized = true;
+  if (initialized) return;
+  if (initPromise !== null) return initPromise;
+  initPromise = (async () => {
+    try {
+      const wasmUrl = new URL("../pkg/ringstate_ffi_bg.wasm", import.meta.url);
+      if (wasmUrl.protocol === "file:") {
+        const { readFile } = await import("node:fs/promises");
+        await ffiInit(await readFile(wasmUrl));
+      } else {
+        await ffiInit(await fetch(wasmUrl));
+      }
+      initialized = true;
+    } catch (err) {
+      initPromise = null;
+      throw err;
+    }
+  })();
+  return initPromise;
 }
 
 function wrapError<T>(fn: () => T): T {
@@ -93,16 +124,9 @@ function toFfiOptions(options?: CompileOptions): FfiCompileOptions | null {
   if (!options) return null;
   return {
     fastMath: options.fastMath ?? false,
-    eggIterLimit: options.eggIterLimit ?? null,
-    eggNodeLimit: options.eggNodeLimit ?? null,
-    entityCol: options.entityCol ?? null,
-    timeCol: options.timeCol ?? null,
+    optIterLimit: options.optIterLimit ?? null,
+    optNodeLimit: options.optNodeLimit ?? null,
   };
-}
-
-function schemaToIpc(schema: Schema | Table): Uint8Array {
-  const empty = schema instanceof Schema ? new Table(schema) : new Table(schema.schema);
-  return tableToIPC(empty, "stream");
 }
 
 function ipcToSchema(ipcBytes: Uint8Array): Schema {
@@ -113,15 +137,10 @@ function ipcToTable(ipcBytes: Uint8Array): Table {
   return tableFromIPC(ipcBytes);
 }
 
-function dateToTimestampBigInt(date: Date, unit: TimeUnit): bigint {
-  const ms = date.getTime();
-  if (!Number.isFinite(ms)) {
-    throw new Error("Invalid Date value for Timestamp column");
-  }
-  const msBig = BigInt(Math.trunc(ms));
+function scaleEpochMsBigInt(msBig: bigint, unit: TimeUnit): bigint {
   switch (unit) {
     case TimeUnit.SECOND:
-      return msBig / 1000n;
+      return msBig >= 0n ? msBig / 1000n : -((-msBig + 999n) / 1000n);
     case TimeUnit.MILLISECOND:
       return msBig;
     case TimeUnit.MICROSECOND:
@@ -133,7 +152,32 @@ function dateToTimestampBigInt(date: Date, unit: TimeUnit): bigint {
   }
 }
 
-function buildNullBitmap(nullFlags: boolean[]): { nullBitmap: Uint8Array; nullCount: number } {
+function epochMsToTimestampBigInt(
+  ms: number,
+  unit: TimeUnit,
+  columnName: string,
+  dtype: Timestamp,
+): bigint {
+  if (!Number.isSafeInteger(ms)) {
+    throw new Error(
+      `Column '${columnName}' expects a safe-integer epoch-ms number for ${dtype.toString()}, got ${ms}`,
+    );
+  }
+  return scaleEpochMsBigInt(BigInt(ms), unit);
+}
+
+function dateToTimestampBigInt(date: Date, unit: TimeUnit): bigint {
+  const ms = date.getTime();
+  if (!Number.isFinite(ms)) {
+    throw new Error("Invalid Date value for Timestamp column");
+  }
+  return scaleEpochMsBigInt(BigInt(Math.trunc(ms)), unit);
+}
+
+function buildNullBitmap(nullFlags: boolean[]): {
+  nullBitmap: Uint8Array;
+  nullCount: number;
+} {
   const byteLength = (nullFlags.length + 7) >> 3;
   const nullBitmap = new Uint8Array(byteLength);
   let nullCount = 0;
@@ -147,51 +191,78 @@ function buildNullBitmap(nullFlags: boolean[]): { nullBitmap: Uint8Array; nullCo
   return { nullBitmap, nullCount };
 }
 
-function valuesToVector(name: string, rawValues: ColumnValues, dtype: DataType): Vector {
-  // Fast paths for matching TypedArrays
-  if (DataType.isFloat(dtype)) {
-    if (dtype.precision === Precision.DOUBLE && rawValues instanceof Float64Array) {
-      return makeVector(rawValues);
-    }
-    if (dtype.precision === Precision.SINGLE && rawValues instanceof Float32Array) {
-      return makeVector(rawValues);
-    }
-  } else if (DataType.isInt(dtype)) {
-    if (dtype.bitWidth === 64) {
-      if (dtype.isSigned && rawValues instanceof BigInt64Array) {
-        return makeVector(rawValues);
-      }
-      if (!dtype.isSigned && rawValues instanceof BigUint64Array) {
-        return makeVector(rawValues);
-      }
-    } else if (dtype.isSigned) {
-      if (
-        (dtype.bitWidth === 8 && rawValues instanceof Int8Array) ||
-        (dtype.bitWidth === 16 && rawValues instanceof Int16Array) ||
-        (dtype.bitWidth === 32 && rawValues instanceof Int32Array)
-      ) {
-        return makeVector(rawValues);
-      }
-    } else {
-      if (
-        (dtype.bitWidth === 8 && rawValues instanceof Uint8Array) ||
-        (dtype.bitWidth === 16 && rawValues instanceof Uint16Array) ||
-        (dtype.bitWidth === 32 && rawValues instanceof Uint32Array)
-      ) {
-        return makeVector(rawValues);
-      }
-    }
-  } else if (DataType.isTimestamp(dtype)) {
-    if (rawValues instanceof BigInt64Array) {
-      return makeVector(makeData({ type: dtype, length: rawValues.length, data: rawValues }));
-    }
-  } else if (DataType.isDuration(dtype)) {
-    if (rawValues instanceof BigInt64Array) {
-      return makeVector(makeData({ type: dtype, length: rawValues.length, data: rawValues }));
-    }
+type NumericTypedArray =
+  | Float64Array
+  | Float32Array
+  | Int8Array
+  | Int16Array
+  | Int32Array
+  | Uint8Array
+  | Uint16Array
+  | Uint32Array
+  | BigInt64Array
+  | BigUint64Array;
+
+function isNumericTypedArray(raw: unknown): raw is NumericTypedArray {
+  return (
+    raw instanceof Float64Array ||
+    raw instanceof Float32Array ||
+    raw instanceof Int8Array ||
+    raw instanceof Int16Array ||
+    raw instanceof Int32Array ||
+    raw instanceof Uint8Array ||
+    raw instanceof Uint16Array ||
+    raw instanceof Uint32Array ||
+    raw instanceof BigInt64Array ||
+    raw instanceof BigUint64Array
+  );
+}
+
+function buildBigInt64Vector(
+  dtype: Timestamp | Duration,
+  length: number,
+  bigArr: BigInt64Array,
+  nullFlags: boolean[],
+  hasNull: boolean,
+): Vector {
+  const nullProps = hasNull ? buildNullBitmap(nullFlags) : undefined;
+  // apache-arrow declares separate makeData overloads for Timestamp and Duration.
+  const makeBigIntData = makeData as unknown as (props: {
+    type: Timestamp | Duration;
+    length: number;
+    data: BigInt64Array;
+    nullBitmap?: Uint8Array;
+    nullCount?: number;
+  }) => Data<Timestamp | Duration>;
+  return makeVector(
+    makeBigIntData({ type: dtype, length, data: bigArr, ...nullProps }),
+  );
+}
+
+function valuesToVector(
+  name: string,
+  rawValues: ColumnValues,
+  dtype: DataType,
+): Vector {
+  // Preserve Timestamp/Duration unit metadata for raw BigInt64Array inputs.
+  if (DataType.isTimestamp(dtype) && rawValues instanceof BigInt64Array) {
+    return makeVector(
+      makeData({ type: dtype, length: rawValues.length, data: rawValues }),
+    );
+  }
+  if (DataType.isDuration(dtype) && rawValues instanceof BigInt64Array) {
+    return makeVector(
+      makeData({ type: dtype, length: rawValues.length, data: rawValues }),
+    );
+  }
+  // Preserve native Arrow vector dtype for all other TypedArrays so Rust validates mismatches.
+  if (isNumericTypedArray(rawValues)) {
+    return makeVector(rawValues);
   }
 
-  const arr: unknown[] = Array.isArray(rawValues) ? rawValues : Array.from(rawValues);
+  const arr: unknown[] = Array.isArray(rawValues)
+    ? rawValues
+    : Array.from(rawValues);
 
   if (DataType.isInt(dtype) && dtype.bitWidth === 64) {
     const out: (bigint | null)[] = new Array(arr.length);
@@ -227,63 +298,28 @@ function valuesToVector(name: string, rawValues: ColumnValues, dtype: DataType):
   }
 
   if (DataType.isTimestamp(dtype)) {
-    let needsBigIntPath = false;
-    for (let i = 0; i < arr.length; i++) {
-      const val = arr[i];
-      if (val instanceof Date || typeof val === "bigint") {
-        needsBigIntPath = true;
-        break;
-      }
-    }
-    if (needsBigIntPath) {
-      const bigArr = new BigInt64Array(arr.length);
-      const nullFlags: boolean[] = new Array(arr.length).fill(false);
-      let hasNull = false;
-      for (let i = 0; i < arr.length; i++) {
-        const val = arr[i];
-        if (val === null || val === undefined) {
-          nullFlags[i] = true;
-          hasNull = true;
-          bigArr[i] = 0n;
-        } else if (val instanceof Date) {
-          bigArr[i] = dateToTimestampBigInt(val, dtype.unit);
-        } else if (typeof val === "bigint") {
-          bigArr[i] = val;
-        } else if (typeof val === "number") {
-          if (!Number.isFinite(val)) {
-            throw new Error(
-              `Column '${name}' expects a finite epoch number for ${dtype.toString()}, got ${val}`,
-            );
-          }
-          bigArr[i] = BigInt(Math.trunc(val));
-        } else {
-          throw new Error(
-            `Column '${name}' expects a Date, BigInt, or epoch-ms number for ${dtype.toString()}, got ${typeof val}`,
-          );
-        }
-      }
-      if (hasNull) {
-        const { nullBitmap, nullCount } = buildNullBitmap(nullFlags);
-        return makeVector(
-          makeData({ type: dtype, length: arr.length, nullCount, data: bigArr, nullBitmap }),
-        );
-      }
-      return makeVector(makeData({ type: dtype, length: arr.length, data: bigArr }));
-    }
-    const out: (number | null)[] = new Array(arr.length);
+    const bigArr = new BigInt64Array(arr.length);
+    const nullFlags: boolean[] = new Array(arr.length).fill(false);
+    let hasNull = false;
     for (let i = 0; i < arr.length; i++) {
       const val = arr[i];
       if (val === null || val === undefined) {
-        out[i] = null;
+        nullFlags[i] = true;
+        hasNull = true;
+        bigArr[i] = 0n;
+      } else if (val instanceof Date) {
+        bigArr[i] = dateToTimestampBigInt(val, dtype.unit);
+      } else if (typeof val === "bigint") {
+        bigArr[i] = val;
       } else if (typeof val === "number") {
-        out[i] = val;
+        bigArr[i] = epochMsToTimestampBigInt(val, dtype.unit, name, dtype);
       } else {
         throw new Error(
           `Column '${name}' expects a Date, BigInt, or epoch-ms number for ${dtype.toString()}, got ${typeof val}`,
         );
       }
     }
-    return vectorFromArray(out, dtype);
+    return buildBigInt64Vector(dtype, arr.length, bigArr, nullFlags, hasNull);
   }
 
   if (DataType.isDuration(dtype)) {
@@ -311,13 +347,7 @@ function valuesToVector(name: string, rawValues: ColumnValues, dtype: DataType):
         );
       }
     }
-    if (hasNull) {
-      const { nullBitmap, nullCount } = buildNullBitmap(nullFlags);
-      return makeVector(
-        makeData({ type: dtype, length: arr.length, nullCount, data: bigArr, nullBitmap }),
-      );
-    }
-    return makeVector(makeData({ type: dtype, length: arr.length, data: bigArr }));
+    return buildBigInt64Vector(dtype, arr.length, bigArr, nullFlags, hasNull);
   }
 
   const out: unknown[] = new Array(arr.length);
@@ -335,7 +365,10 @@ function normalizeColumnValues(name: string, col: unknown): ArrayLike<unknown> {
     return col;
   }
   if (col !== null && typeof col === "object") {
-    if ("length" in col && typeof (col as ArrayLike<unknown>).length === "number") {
+    if (
+      "length" in col &&
+      typeof (col as ArrayLike<unknown>).length === "number"
+    ) {
       return col as ArrayLike<unknown>;
     }
     if (Symbol.iterator in col) {
@@ -347,7 +380,10 @@ function normalizeColumnValues(name: string, col: unknown): ArrayLike<unknown> {
   );
 }
 
-function tableInputToIpc(data: TableInput, getInputSchema: () => Schema): Uint8Array {
+function tableInputToIpc(
+  data: TableInput,
+  getInputSchema: () => Schema,
+): Uint8Array {
   if (data instanceof Uint8Array) {
     return data;
   }
@@ -362,7 +398,6 @@ function tableInputToIpc(data: TableInput, getInputSchema: () => Schema): Uint8A
     if (data.length === 0) {
       return tableToIPC(new Table(schema), "stream");
     }
-    const fieldByName = new Map(schema.fields.map((f) => [f.name, f]));
     const keySet = new Set<string>();
     for (let i = 0; i < data.length; i++) {
       const row = data[i];
@@ -378,21 +413,14 @@ function tableInputToIpc(data: TableInput, getInputSchema: () => Schema): Uint8A
     if (keySet.size === 0) {
       throw new Error("Row objects for step() cannot be empty");
     }
-    const keys = Array.from(keySet);
-    const unknown = keys.filter((k) => !fieldByName.has(k));
-    if (unknown.length > 0) {
-      const expected = schema.fields.map((f) => f.name).join(", ");
-      throw new Error(
-        `Unknown column(s) for step(): [${unknown.join(", ")}]. Expected columns in inputSchema: [${expected}]`,
-      );
-    }
     const cols: Record<string, Vector> = {};
-    for (const key of keys) {
+    for (const field of schema.fields) {
+      if (!keySet.has(field.name)) continue;
       const colArr = new Array<unknown>(data.length);
       for (let i = 0; i < data.length; i++) {
-        colArr[i] = (data[i] as Record<string, unknown>)[key];
+        colArr[i] = (data[i] as Record<string, unknown>)[field.name];
       }
-      cols[key] = valuesToVector(key, colArr, fieldByName.get(key)!.type);
+      cols[field.name] = valuesToVector(field.name, colArr, field.type);
     }
     return tableToIPC(new Table(cols), "stream");
   }
@@ -406,36 +434,35 @@ function tableInputToIpc(data: TableInput, getInputSchema: () => Schema): Uint8A
     !ArrayBuffer.isView(data) &&
     !(data instanceof ArrayBuffer)
   ) {
-    const entries = Object.entries(data as Record<string, ColumnValues>);
-    if (entries.length === 0) {
+    const obj = data as Record<string, ColumnValues>;
+    if (Object.keys(obj).length === 0) {
       throw new Error("Columnar object input for step() cannot be empty");
     }
     const schema = getInputSchema();
-    const fieldByName = new Map(schema.fields.map((f) => [f.name, f]));
-    const unknown = entries.filter(([k]) => !fieldByName.has(k)).map(([k]) => k);
-    if (unknown.length > 0) {
-      const expected = schema.fields.map((f) => f.name).join(", ");
-      throw new Error(
-        `Unknown column(s) for step(): [${unknown.join(", ")}]. Expected columns in inputSchema: [${expected}]`,
-      );
+    const matched: [string, ArrayLike<unknown>, DataType][] = [];
+    for (const field of schema.fields) {
+      if (!Object.prototype.hasOwnProperty.call(obj, field.name)) continue;
+      matched.push([
+        field.name,
+        normalizeColumnValues(field.name, obj[field.name]),
+        field.type,
+      ]);
     }
-    const normalized: [string, ArrayLike<unknown>][] = entries.map(([k, v]) => [
-      k,
-      normalizeColumnValues(k, v),
-    ]);
-    const expectedLen = normalized[0][1].length;
-    const firstName = normalized[0][0];
-    for (let i = 1; i < normalized.length; i++) {
-      const [colName, colVals] = normalized[i];
-      if (colVals.length !== expectedLen) {
-        throw new Error(
-          `All columns in columnar object must have the same length: '${firstName}' has ${expectedLen}, '${colName}' has ${colVals.length}`,
-        );
+    if (matched.length > 0) {
+      const expectedLen = matched[0][1].length;
+      const firstName = matched[0][0];
+      for (let i = 1; i < matched.length; i++) {
+        const [colName, colVals] = matched[i];
+        if (colVals.length !== expectedLen) {
+          throw new Error(
+            `All columns in columnar object must have the same length: '${firstName}' has ${expectedLen}, '${colName}' has ${colVals.length}`,
+          );
+        }
       }
     }
     const cols: Record<string, Vector> = {};
-    for (const [colName, colVals] of normalized) {
-      cols[colName] = valuesToVector(colName, colVals, fieldByName.get(colName)!.type);
+    for (const [colName, colVals, colType] of matched) {
+      cols[colName] = valuesToVector(colName, colVals, colType);
     }
     return tableToIPC(new Table(cols), "stream");
   }
@@ -445,7 +472,12 @@ function tableInputToIpc(data: TableInput, getInputSchema: () => Schema): Uint8A
 }
 
 function extractRowEntries(row: unknown): [string, unknown][] {
-  if (row === null || row === undefined || typeof row !== "object" || Array.isArray(row)) {
+  if (
+    row === null ||
+    row === undefined ||
+    typeof row !== "object" ||
+    Array.isArray(row)
+  ) {
     throw new TypeError(
       "Unsupported row input for LiveEngine.put: expected a 1-row Arrow Table/RecordBatch, plain object, Map, or Arrow StructRow",
     );
@@ -454,7 +486,9 @@ function extractRowEntries(row: unknown): [string, unknown][] {
     const entries: [string, unknown][] = [];
     for (const [k, v] of row.entries()) {
       if (typeof k !== "string") {
-        throw new TypeError(`LiveEngine.put Map keys must be strings, got ${typeof k}`);
+        throw new TypeError(
+          `LiveEngine.put Map keys must be strings, got ${typeof k}`,
+        );
       }
       entries.push([k, v]);
     }
@@ -484,18 +518,15 @@ function rowToTable(row: LiveRowInput, inputSchema: Schema): Table {
   if (entries.length === 0) {
     throw new Error("Row object for LiveEngine.put cannot be empty");
   }
-  const fieldByName = new Map(inputSchema.fields.map((f) => [f.name, f]));
-  const unknown = entries.filter(([k]) => !fieldByName.has(k)).map(([k]) => k);
-  if (unknown.length > 0) {
-    const expected = inputSchema.fields.map((f) => f.name).join(", ");
-    throw new Error(
-      `Unknown column(s) for LiveEngine.put: [${unknown.join(", ")}]. Expected columns in inputSchema: [${expected}]`,
-    );
-  }
+  const entryMap = new Map(entries);
   const cols: Record<string, Vector> = {};
-  for (const [name, val] of entries) {
-    const field = fieldByName.get(name)!;
-    cols[name] = valuesToVector(name, [val], field.type);
+  for (const field of inputSchema.fields) {
+    if (!entryMap.has(field.name)) continue;
+    cols[field.name] = valuesToVector(
+      field.name,
+      [entryMap.get(field.name)],
+      field.type,
+    );
   }
   return new Table(cols);
 }
@@ -505,7 +536,6 @@ interface MetadataInner {
   outputSchemaIpc(): Uint8Array;
   entityCol(): string;
   timeCol(): string;
-  explain(): string;
   dispose(): void;
 }
 
@@ -541,10 +571,6 @@ abstract class MetadataBase<T extends MetadataInner> {
     return this._inner.timeCol();
   }
 
-  explain(): string {
-    return this._inner.explain();
-  }
-
   free(): void {
     this._inner.dispose();
   }
@@ -562,9 +588,9 @@ export class Plan extends MetadataBase<FfiPlan> {
   }
 }
 
-/** Compile a RingState script against an Arrow Schema or Table into a reusable Plan. */
-export function compile(script: string, schema: Schema | Table, options?: CompileOptions): Plan {
-  const inner = wrapError(() => ffiCompile(script, schemaToIpc(schema), toFfiOptions(options)));
+/** Compile a RingState script declaring schema { ... }, key entity, and key time. */
+export function compile(script: string, options?: CompileOptions): Plan {
+  const inner = wrapError(() => ffiCompile(script, toFfiOptions(options)));
   return new Plan(inner);
 }
 
@@ -577,13 +603,15 @@ export class StreamEngine extends MetadataBase<FfiStreamEngine> {
   static build(plan: Plan): StreamEngine {
     const inner = wrapError(() => FfiStreamEngine.build(plan._inner));
     if (!inner) {
-      throw new RingStateError("Failed to build StreamEngine: plan is not streaming-admissible");
+      throw new RingStateError(
+        "Failed to build StreamEngine: plan is not streaming-admissible",
+      );
     }
     return new StreamEngine(inner);
   }
 
-  static compile(script: string, schema: Schema | Table, options?: CompileOptions): StreamEngine {
-    const plan = compile(script, schema, options);
+  static compile(script: string, options?: CompileOptions): StreamEngine {
+    const plan = compile(script, options);
     try {
       return StreamEngine.build(plan);
     } finally {
@@ -595,9 +623,14 @@ export class StreamEngine extends MetadataBase<FfiStreamEngine> {
     const ipc = tableInputToIpc(ticks, () => this._getInputSchema());
     return ipcToTable(wrapError(() => this._inner.step(ipc)));
   }
+
+  /** Return a reusable Plan handle sharing this engine's compiled execution graph. */
+  plan(): Plan {
+    return new Plan(this._inner.plan());
+  }
 }
 
-/** Stateful Semantic-B live-table engine with 1-entity put previews, null-padded flush, and full-tick step. */
+/** Stateful live engine with single-entity put previews, cross-section commit, and full-tick step. */
 export class LiveEngine extends MetadataBase<FfiLiveEngine> {
   private constructor(inner: FfiLiveEngine) {
     super(inner);
@@ -606,13 +639,15 @@ export class LiveEngine extends MetadataBase<FfiLiveEngine> {
   static build(plan: Plan): LiveEngine {
     const inner = wrapError(() => FfiLiveEngine.build(plan._inner));
     if (!inner) {
-      throw new RingStateError("Failed to build LiveEngine: plan is not streaming-admissible");
+      throw new RingStateError(
+        "Failed to build LiveEngine: plan is not streaming-admissible",
+      );
     }
     return new LiveEngine(inner);
   }
 
-  static compile(script: string, schema: Schema | Table, options?: CompileOptions): LiveEngine {
-    const plan = compile(script, schema, options);
+  static compile(script: string, options?: CompileOptions): LiveEngine {
+    const plan = compile(script, options);
     try {
       return LiveEngine.build(plan);
     } finally {
@@ -637,16 +672,24 @@ export class LiveEngine extends MetadataBase<FfiLiveEngine> {
    * a Map<string, unknown>, or an Arrow StructRow (e.g. table.get(i)).
    */
   put(row: LiveRowInput): Table {
-    const table = row instanceof Table ? row : rowToTable(row, this._getInputSchema());
-    return ipcToTable(wrapError(() => this._inner.put(tableToIPC(table, "stream"))));
+    const table =
+      row instanceof Table ? row : rowToTable(row, this._getInputSchema());
+    return ipcToTable(
+      wrapError(() => this._inner.put(tableToIPC(table, "stream"))),
+    );
   }
 
-  flush(): Table {
-    return ipcToTable(wrapError(() => this._inner.flush()));
+  commit(): Table {
+    return ipcToTable(wrapError(() => this._inner.commit()));
   }
 
-  flushAt(ts: bigint): Table {
-    return ipcToTable(wrapError(() => this._inner.flushAt(ts)));
+  commitAt(ts: bigint): Table {
+    return ipcToTable(wrapError(() => this._inner.commitAt(ts)));
+  }
+
+  /** Return a reusable Plan handle sharing this engine's compiled execution graph. */
+  plan(): Plan {
+    return new Plan(this._inner.plan());
   }
 
   get numEntities(): bigint {
@@ -655,11 +698,42 @@ export class LiveEngine extends MetadataBase<FfiLiveEngine> {
 }
 
 /** Compile a RingState script directly into a StreamEngine. */
-export function stream(script: string, schema: Schema | Table, options?: CompileOptions): StreamEngine {
-  return StreamEngine.compile(script, schema, options);
+export function stream(script: string, options?: CompileOptions): StreamEngine {
+  return StreamEngine.compile(script, options);
 }
 
 /** Compile a RingState script directly into a LiveEngine. */
-export function live(script: string, schema: Schema | Table, options?: CompileOptions): LiveEngine {
-  return LiveEngine.compile(script, schema, options);
+export function live(script: string, options?: CompileOptions): LiveEngine {
+  return LiveEngine.compile(script, options);
+}
+
+/** Analyze a RingState DSL script (with in-script schema and keys) and return all diagnostics. */
+export function analyzeScript(script: string): LspDiagnostic[] {
+  return wrapError(() => ffiLspAnalyze(script));
+}
+
+/** Compute context-aware autocomplete suggestions at a UTF-8 byte offset. */
+export function complete(
+  script: string,
+  byteOffset: number,
+): LspCompletionItem[] {
+  return wrapError(() => ffiLspComplete(script, byteOffset));
+}
+
+/** Compute Markdown hover documentation at a UTF-8 byte offset. */
+export function hover(script: string, byteOffset: number): LspHover | null {
+  return wrapError(() => ffiLspHover(script, byteOffset));
+}
+
+/** Compute active call signature help at a UTF-8 byte offset. */
+export function signatureHelp(
+  script: string,
+  byteOffset: number,
+): LspSignatureHelp | null {
+  return wrapError(() => ffiLspSignatureHelp(script, byteOffset));
+}
+
+/** Export the complete declarative catalog of RingState DSL operators and parameter specs. */
+export function listOperators(): LspOperatorDoc[] {
+  return wrapError(() => ffiLspListOperators());
 }

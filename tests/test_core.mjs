@@ -1,0 +1,518 @@
+// Self-contained core functional suite for ringstate-ts (zero external deps beyond apache-arrow).
+// 1:1 isomorphic with packages/ringstate-py/tests/test_core.py for Plan, StreamEngine, and LiveEngine.
+import assert from "node:assert/strict";
+import {
+  Float64,
+  Table,
+  Utf8,
+  makeVector,
+  vectorFromArray,
+} from "apache-arrow";
+import {
+  LiveEngine,
+  Plan,
+  RingStateError,
+  StreamEngine,
+  compile,
+  init,
+  live,
+  stream,
+} from "../dist/index.js";
+
+const ROLLING_AND_CS_SCRIPT = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+ma2 = MEAN($close, 2).over("symbol")
+cs_rank = RANK(ma2).over("timestamp")
+`;
+
+const DOMAIN_SCRIPT = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+    high: Float64
+    low: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+const W = 4
+let ret1 = PCT_CHANGE($close, 1).over("symbol")
+ma_w = MEAN($close, W).over("symbol")
+std_w = STD($close, W).over("symbol")
+ema_w = EMA($close, W).over("symbol")
+beta_hl = BETA($high, $low, W).over("symbol")
+r2_hl = RSQUARE_XY($high, $low, W).over("symbol")
+cs_mean = MEAN(ma_w).over("timestamp")
+cs_rank = RANK(ma_w).over("timestamp")
+for k in [2, 3] {
+    lag_{k} = LAG($close, k).over("symbol")
+}
+`;
+
+const OPTION_SCRIPT = `
+schema {
+    timestamp: Int64
+    symbol: String
+    spot: Float64
+    strike: Float64
+    tau: Float64
+    rate: Float64
+    div_yield: Float64
+    vol: Float64
+    is_call: Bool
+}
+key entity = "symbol"
+key time = "timestamp"
+
+price = OPT_PRICE($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+delta = OPT_DELTA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+gamma = OPT_GAMMA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+`;
+
+const SAMPLE_ROWS = [
+  {
+    timestamp: 1n,
+    symbol: "A",
+    close: 10.0,
+    high: 11.0,
+    low: 9.5,
+    unused: 0.0,
+  },
+  {
+    timestamp: 1n,
+    symbol: "B",
+    close: 20.0,
+    high: 21.5,
+    low: 19.0,
+    unused: 0.0,
+  },
+  {
+    timestamp: 2n,
+    symbol: "A",
+    close: 14.0,
+    high: 15.0,
+    low: 13.0,
+    unused: 0.0,
+  },
+  {
+    timestamp: 2n,
+    symbol: "B",
+    close: 18.0,
+    high: 19.0,
+    low: 17.0,
+    unused: 0.0,
+  },
+  {
+    timestamp: 3n,
+    symbol: "A",
+    close: 16.0,
+    high: 17.5,
+    low: 15.0,
+    unused: 0.0,
+  },
+  {
+    timestamp: 3n,
+    symbol: "B",
+    close: 22.0,
+    high: 23.0,
+    low: 21.0,
+    unused: 0.0,
+  },
+  {
+    timestamp: 4n,
+    symbol: "A",
+    close: 20.0,
+    high: 21.0,
+    low: 19.0,
+    unused: 0.0,
+  },
+  {
+    timestamp: 4n,
+    symbol: "B",
+    close: 16.0,
+    high: 17.5,
+    low: 15.0,
+    unused: 0.0,
+  },
+];
+
+function fieldNames(schema) {
+  return schema.fields.map((f) => f.name);
+}
+
+function rowsToPanelTable(rows) {
+  return new Table({
+    timestamp: makeVector(BigInt64Array.from(rows.map((r) => r.timestamp))),
+    symbol: vectorFromArray(
+      rows.map((r) => r.symbol),
+      new Utf8(),
+    ),
+    close: vectorFromArray(
+      rows.map((r) => r.close),
+      new Float64(),
+    ),
+    high: vectorFromArray(
+      rows.map((r) => r.high),
+      new Float64(),
+    ),
+    low: vectorFromArray(
+      rows.map((r) => r.low),
+      new Float64(),
+    ),
+    unused: vectorFromArray(
+      rows.map((r) => r.unused),
+      new Float64(),
+    ),
+  });
+}
+
+function colValues(table, name) {
+  const vec = table.getChild(name);
+  assert.ok(vec, `missing column ${name}`);
+  const out = [];
+  for (let i = 0; i < vec.length; i++) {
+    out.push(vec.get(i));
+  }
+  return out;
+}
+
+function assertTablesBitEqual(a, b) {
+  assert.deepEqual(fieldNames(a.schema), fieldNames(b.schema));
+  assert.equal(a.numRows, b.numRows);
+  for (const name of fieldNames(a.schema)) {
+    const va = colValues(a, name);
+    const vb = colValues(b, name);
+    for (let i = 0; i < va.length; i++) {
+      if (va[i] === null || vb[i] === null) {
+        assert.equal(va[i], vb[i], `null mismatch in ${name}[${i}]`);
+      } else if (Number.isNaN(va[i]) && Number.isNaN(vb[i])) {
+        continue;
+      } else {
+        assert.ok(
+          Object.is(va[i], vb[i]),
+          `value mismatch in ${name}[${i}]: ${va[i]} vs ${vb[i]}`,
+        );
+      }
+    }
+  }
+}
+
+function concatTables(tables) {
+  const cols = {};
+  for (const f of tables[0].schema.fields) {
+    const vals = [];
+    for (const t of tables) {
+      vals.push(...colValues(t, f.name));
+    }
+    cols[f.name] = vectorFromArray(vals, f.type);
+  }
+  return new Table(cols);
+}
+
+async function main() {
+  await init();
+
+  // 1. Plan metadata, opt* limits, and no explain()
+  {
+    const plan = compile(ROLLING_AND_CS_SCRIPT, {
+      optIterLimit: 8,
+      optNodeLimit: 10000,
+    });
+    assert.ok(plan instanceof Plan);
+    assert.equal(plan.entityCol, "symbol");
+    assert.equal(plan.timeCol, "timestamp");
+    assert.equal(plan.isStreaming, true);
+    assert.equal(typeof plan.explain, "undefined");
+
+    assert.deepEqual(
+      new Set(fieldNames(plan.inputSchema)),
+      new Set(["timestamp", "symbol", "close"]),
+    );
+    assert.ok(!fieldNames(plan.inputSchema).includes("unused"));
+    assert.deepEqual(
+      new Set(fieldNames(plan.outputSchema)),
+      new Set(["timestamp", "symbol", "ma2", "cs_rank"]),
+    );
+    plan.free();
+  }
+
+  // 2. Engine build, convenience constructors, and cross-engine plan() reuse
+  {
+    const plan = compile(ROLLING_AND_CS_SCRIPT);
+    const s1 = StreamEngine.build(plan);
+    const l1 = LiveEngine.build(plan);
+    const s2 = stream(ROLLING_AND_CS_SCRIPT);
+    const l2 = live(ROLLING_AND_CS_SCRIPT);
+
+    for (const eng of [s1, l1, s2, l2]) {
+      assert.equal(eng.entityCol, "symbol");
+      assert.equal(eng.timeCol, "timestamp");
+      assert.deepEqual(
+        new Set(fieldNames(eng.inputSchema)),
+        new Set(["timestamp", "symbol", "close"]),
+      );
+      assert.deepEqual(
+        new Set(fieldNames(eng.outputSchema)),
+        new Set(["timestamp", "symbol", "ma2", "cs_rank"]),
+      );
+      assert.equal(typeof eng.explain, "undefined");
+    }
+
+    const pFromS = s2.plan();
+    assert.ok(pFromS instanceof Plan);
+    assert.equal(pFromS.isStreaming, true);
+    const lFromS = LiveEngine.build(pFromS);
+    const pFromL = lFromS.plan();
+    const sFromL = StreamEngine.build(pFromL);
+
+    const table = rowsToPanelTable(SAMPLE_ROWS);
+    assertTablesBitEqual(s2.step(table), sFromL.step(table));
+
+    for (const h of [sFromL, pFromL, lFromS, pFromS, l2, s2, l1, s1, plan]) {
+      h.free();
+    }
+  }
+
+  // 3. Domain operators + Stream single-tick vs multi-tick vs Live full-tick parity
+  {
+    const plan = compile(DOMAIN_SCRIPT);
+    assert.equal(plan.isStreaming, true);
+    const fullTable = rowsToPanelTable(SAMPLE_ROWS);
+
+    const sSingle = StreamEngine.build(plan);
+    const parts = [1n, 2n, 3n, 4n].map((t) =>
+      sSingle.step(
+        rowsToPanelTable(SAMPLE_ROWS.filter((r) => r.timestamp === t)),
+      ),
+    );
+    const singleOut = concatTables(parts);
+
+    const sMulti = StreamEngine.build(plan);
+    const m1 = sMulti.step(
+      rowsToPanelTable(SAMPLE_ROWS.filter((r) => r.timestamp === 1n)),
+    );
+    const m234 = sMulti.step(
+      rowsToPanelTable(SAMPLE_ROWS.filter((r) => r.timestamp >= 2n)),
+    );
+    assertTablesBitEqual(singleOut, concatTables([m1, m234]));
+
+    const lEng = LiveEngine.build(plan);
+    const liveOut = lEng.step(fullTable);
+    assertTablesBitEqual(singleOut, liveOut);
+
+    lEng.free();
+    sMulti.free();
+    sSingle.free();
+    plan.free();
+  }
+
+  // 4. Option pricing BSM + put-call parity
+  {
+    const eng = stream(OPTION_SCRIPT);
+    const out = eng.step({
+      timestamp: new BigInt64Array([1n, 1n]),
+      symbol: ["CALL_ATM", "PUT_ATM"],
+      spot: new Float64Array([100.0, 100.0]),
+      strike: new Float64Array([100.0, 100.0]),
+      tau: new Float64Array([0.5, 0.5]),
+      rate: new Float64Array([0.05, 0.05]),
+      div_yield: new Float64Array([0.0, 0.0]),
+      vol: new Float64Array([0.2, 0.2]),
+      is_call: [true, false],
+    });
+    const prices = colValues(out, "price");
+    const deltas = colValues(out, "delta");
+    const gammas = colValues(out, "gamma");
+    assert.ok(prices[0] > 0 && prices[1] > 0);
+    assert.ok(
+      Math.abs(
+        prices[0] - prices[1] - (100.0 - 100.0 * Math.exp(-0.05 * 0.5)),
+      ) < 1e-10,
+    );
+    assert.ok(Math.abs(deltas[0] - deltas[1] - 1.0) < 1e-10);
+    assert.ok(Math.abs(gammas[0] - gammas[1]) < 1e-10);
+    eng.free();
+  }
+
+  // 5. LiveEngine put, revision, commit, commitAt, null-padding, and guards
+  {
+    const plan = compile(ROLLING_AND_CS_SCRIPT);
+    const liveEng = LiveEngine.build(plan);
+
+    const p1A = liveEng.put({ timestamp: 1n, symbol: "A", close: 10.0 });
+    assert.deepEqual(colValues(p1A, "ma2"), [10.0]);
+    assert.deepEqual(colValues(p1A, "cs_rank"), [null]);
+
+    // Guard: step() must fail without mutating state while uncommitted put() exists
+    assert.throws(
+      () =>
+        liveEng.step([
+          { timestamp: 2n, symbol: "A", close: 14.0 },
+          { timestamp: 2n, symbol: "B", close: 18.0 },
+        ]),
+      (err) =>
+        err instanceof RingStateError &&
+        err.message.includes("uncommitted put"),
+    );
+
+    liveEng.put({ timestamp: 1n, symbol: "B", close: 20.0 });
+    assert.equal(liveEng.numEntities, 2n);
+    const c1 = liveEng.commit();
+    assert.deepEqual(colValues(c1, "ma2"), [10.0, 20.0]);
+    assert.deepEqual(colValues(c1, "cs_rank"), [1.0, 2.0]);
+
+    // Guard: empty commit() fails
+    assert.throws(
+      () => liveEng.commit(),
+      (err) => err instanceof RingStateError,
+    );
+
+    // Tick 2: A revised 12.0 -> 14.0; B missing -> null-padded on commit
+    liveEng.put({ timestamp: 2n, symbol: "A", close: 12.0 });
+    const p2Rev = liveEng.put({ timestamp: 2n, symbol: "A", close: 14.0 });
+    assert.deepEqual(colValues(p2Rev, "ma2"), [12.0]);
+    assert.deepEqual(colValues(p2Rev, "cs_rank"), [null]);
+    const c2 = liveEng.commit();
+
+    // Tick 3: empty tick via commitAt(3n)
+    const c3 = liveEng.commitAt(3n);
+
+    // Sparse parity against StreamEngine
+    const streamSparse = StreamEngine.build(plan).step([
+      { timestamp: 1n, symbol: "A", close: 10.0 },
+      { timestamp: 1n, symbol: "B", close: 20.0 },
+      { timestamp: 2n, symbol: "A", close: 14.0 },
+      { timestamp: 2n, symbol: "B", close: null },
+      { timestamp: 3n, symbol: "A", close: null },
+      { timestamp: 3n, symbol: "B", close: null },
+    ]);
+    assertTablesBitEqual(streamSparse, concatTables([c1, c2, c3]));
+
+    liveEng.free();
+    plan.free();
+  }
+
+  // 6. Diagnostics (E202, E204, E205, E301) and OfflineOnly guard
+  {
+    const baseSchema =
+      "schema {\n    timestamp: Int64\n    symbol: String\n    close: Float64\n}\n";
+    assert.throws(
+      () =>
+        compile(
+          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nx = MEAN($close, 3)`,
+        ),
+      (err) => err instanceof RingStateError && err.message.includes("E202"),
+    );
+
+    const badSchemaScript =
+      "schema {\n    timestamp: Int64\n    symbol: String\n    items: List(Float64)\n}\n" +
+      'key entity = "symbol"\nkey time = "timestamp"\nx = $items\n';
+    assert.throws(
+      () => compile(badSchemaScript),
+      (err) => err instanceof RingStateError && err.message.includes("E204"),
+    );
+
+    assert.throws(
+      () => compile(`${baseSchema}x = MEAN($close, 2).over("symbol")`),
+      (err) => err instanceof RingStateError && err.message.includes("E205"),
+    );
+
+    assert.throws(
+      () =>
+        compile(
+          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nx = unknown_var + 1.0`,
+        ),
+      (err) => err instanceof RingStateError && err.message.includes("E301"),
+    );
+
+    const offlinePlan = compile(
+      `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nlead = LAG($close, -1).over("symbol")`,
+    );
+    assert.equal(offlinePlan.isStreaming, false);
+    assert.throws(
+      () => StreamEngine.build(offlinePlan),
+      (err) =>
+        err instanceof RingStateError && /offline|streaming/i.test(err.message),
+    );
+    assert.throws(
+      () => LiveEngine.build(offlinePlan),
+      (err) =>
+        err instanceof RingStateError && /offline|streaming/i.test(err.message),
+    );
+    offlinePlan.free();
+  }
+
+  // 7. Script-only schema { ... } and missing-schema E205
+  {
+    const inlineScript = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+ma2 = MEAN($close, 2, min_samples=1).over("symbol")
+cs_rank = RANK(ma2).over("timestamp")
+`;
+    const plan = compile(inlineScript, { fastMath: false });
+    assert.equal(plan.entityCol, "symbol");
+    assert.equal(plan.timeCol, "timestamp");
+    assert.equal(plan.isStreaming, true);
+    assert.deepEqual(
+      new Set(fieldNames(plan.inputSchema)),
+      new Set(["timestamp", "symbol", "close"]),
+    );
+    plan.free();
+
+    const sEng = stream(inlineScript);
+    const lEng = live(inlineScript);
+    const rows = [
+      { timestamp: 1n, symbol: "A", close: 10.0 },
+      { timestamp: 1n, symbol: "B", close: 20.0 },
+      { timestamp: 2n, symbol: "A", close: 14.0 },
+      { timestamp: 2n, symbol: "B", close: 18.0 },
+    ];
+    const sOut = sEng.step(rows);
+    const lOut = lEng.step(rows);
+    assertTablesBitEqual(sOut, lOut);
+
+    const sEng2 = StreamEngine.compile(inlineScript);
+    const lEng2 = LiveEngine.compile(inlineScript);
+    assertTablesBitEqual(sOut, sEng2.step(rows));
+    assertTablesBitEqual(sOut, lEng2.step(rows));
+
+    const noSchemaScript =
+      'key entity = "symbol"\nkey time = "timestamp"\nx = $close + 1.0';
+    for (const fn of [
+      compile,
+      stream,
+      live,
+      StreamEngine.compile,
+      LiveEngine.compile,
+    ]) {
+      assert.throws(
+        () => fn(noSchemaScript),
+        (err) => err instanceof RingStateError && err.message.includes("E205"),
+      );
+    }
+
+    lEng2.free();
+    sEng2.free();
+    lEng.free();
+    sEng.free();
+  }
+
+  console.log("ringstate-ts test_core: ALL CHECKS PASSED");
+}
+
+await main();

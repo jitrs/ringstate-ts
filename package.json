@@ -1,7 +1,13 @@
 {
   "name": "ringstate",
   "version": "0.1.0",
-  "description": "Pure-Arrow TypeScript/WASM bindings for the RingState factor computation engine",
+  "description": "Unified streaming and live time-series and cross-sectional compute engine for TypeScript and WebAssembly",
+  "license": "Apache-2.0",
+  "homepage": "https://jitrs.github.io/ringstate-docs/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jitrs/ringstate-ts.git"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -9,16 +15,26 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./pkg/ringstate_ffi_bg.wasm": "./pkg/ringstate_ffi_bg.wasm"
+  },
+  "bin": {
+    "ringstate-lsp": "./bin/ringstate-lsp.mjs"
   },
   "files": [
     "dist",
-    "pkg"
+    "pkg",
+    "bin"
   ],
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "test": "node tests/e2e.mjs"
+    "format": "bun fmt src/ bin/ tests/",
+    "format:check": "bun fmt --check src/ bin/ tests/",
+    "typecheck": "bun check && tsc --noEmit",
+    "test": "bun tests/test_core.mjs && bun tests/test_inputs.mjs && bun tests/test_lsp.mjs",
+    "cov": "bun run build && bun test --coverage tests/bun_suite.test.mjs",
+    "check": "bun run format:check && bun run typecheck && bun run build && bun run test",
+    "bench": "bun tests/bench.mjs"
   },
   "dependencies": {
     "@boltffi/runtime": "0.32.1",
@@ -26,6 +42,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.0"
+    "typescript": "^7.1.2"
   }
 }

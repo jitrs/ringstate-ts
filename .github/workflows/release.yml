@@ -17,20 +17,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Node.js (for npm provenance publish)
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
-      - name: Build package
-        run: npm run build
-
-      - name: Run tests
-        run: npm test
+      - name: Format, typecheck, build, and test
+        run: bun run check
 
       - name: Publish to npm
         if: startsWith(github.ref, 'refs/tags/v')

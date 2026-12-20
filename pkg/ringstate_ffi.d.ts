@@ -5,6 +5,11 @@ export interface CompileOptions {
     readonly fastMath: boolean;
     readonly optIterLimit: number | null;
     readonly optNodeLimit: number | null;
+    readonly consts: Array<FfiConstEntry>;
+}
+export interface FfiConstEntry {
+    readonly name: string;
+    readonly value: FfiConstValue;
 }
 export interface FfiError {
     readonly message: string;
@@ -55,6 +60,75 @@ export interface LspSignatureHelp {
     readonly parameters: Array<LspParamInfo>;
     readonly activeParameter: number;
 }
+export interface RowFieldSpec {
+    readonly name: string;
+    readonly kind: RowFieldKind;
+}
+export interface RowLayout {
+    readonly layoutId: number;
+    readonly entityIdx: number;
+    readonly timeIdx: number;
+    readonly inputFields: Array<RowFieldSpec>;
+    readonly outputFields: Array<RowFieldSpec>;
+}
+export type FfiConstValue = {
+    readonly tag: "Int";
+    readonly value0: bigint;
+} | {
+    readonly tag: "UInt";
+    readonly value0: bigint;
+} | {
+    readonly tag: "Float";
+    readonly value0: number;
+} | {
+    readonly tag: "Bool";
+    readonly value0: boolean;
+} | {
+    readonly tag: "String";
+    readonly value0: string;
+} | {
+    readonly tag: "Decimal";
+    readonly value0: string;
+} | {
+    readonly tag: "Date";
+    readonly value0: number;
+} | {
+    readonly tag: "Time";
+    readonly value0: bigint;
+} | {
+    readonly tag: "IntList";
+    readonly value0: Array<bigint> | BigInt64Array;
+} | {
+    readonly tag: "FloatList";
+    readonly value0: Array<number> | Float64Array;
+} | {
+    readonly tag: "StringList";
+    readonly value0: Array<string>;
+};
+export type RowFieldKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+export declare const RowFieldKind: {
+    readonly Bool: 0;
+    readonly Int8: 1;
+    readonly Int16: 2;
+    readonly Int32: 3;
+    readonly Int64: 4;
+    readonly UInt8: 5;
+    readonly UInt16: 6;
+    readonly UInt32: 7;
+    readonly UInt64: 8;
+    readonly Float32: 9;
+    readonly Float64: 10;
+    readonly Date: 11;
+    readonly Time: 12;
+    readonly DatetimeMs: 13;
+    readonly DatetimeUs: 14;
+    readonly DatetimeNs: 15;
+    readonly DurationMs: 16;
+    readonly DurationUs: 17;
+    readonly DurationNs: 18;
+    readonly String: 19;
+    readonly Categorical: 20;
+};
 export declare class LiveEngine extends BoltFFIHandle {
     protected static _typeName: string;
     private constructor();
@@ -64,6 +138,8 @@ export declare class LiveEngine extends BoltFFIHandle {
     static build(plan: Plan): LiveEngine | null;
     static compile(script: string, options: CompileOptions | null): LiveEngine | null;
     put(ipcBytes: Uint8Array): Uint8Array;
+    rowLayout(): RowLayout | null;
+    putRowWire(rowBytes: Uint8Array, returnIpc: boolean): Uint8Array;
     commit(): Uint8Array;
     commitAt(ts: bigint): Uint8Array;
     step(ipcBytes: Uint8Array): Uint8Array;

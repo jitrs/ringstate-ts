@@ -1,5 +1,6 @@
 import { DataType, RecordBatch, StructRow, Table, TimeUnit, makeData, makeVector, tableFromIPC, tableToIPC, vectorFromArray, } from "apache-arrow";
 import ffiInit, { FfiErrorException, LiveEngine as FfiLiveEngine, StreamEngine as FfiStreamEngine, compile as ffiCompile, lspAnalyze as ffiLspAnalyze, lspComplete as ffiLspComplete, lspHover as ffiLspHover, lspListOperators as ffiLspListOperators, lspSignatureHelp as ffiLspSignatureHelp, } from "../pkg/ringstate_ffi.js";
+import { TsRowCodec, dateToDays, structRowToRecordBatch, tableRow0ToObject, validateJsScalarForArrow, } from "./row_wire.js";
 export class RingStateError extends Error {
     constructor(message) {
         super(message);
@@ -49,13 +50,84 @@ function wrapError(fn) {
         throw err;
     }
 }
+const I64_MIN = -(1n << 63n);
+const I64_MAX = (1n << 63n) - 1n;
+const U64_MAX = (1n << 64n) - 1n;
+function toFfiConstValue(name, value) {
+    if (typeof value === "boolean") {
+        return { tag: "Bool", value0: value };
+    }
+    if (typeof value === "bigint") {
+        if (value >= I64_MIN && value <= I64_MAX) {
+            return { tag: "Int", value0: value };
+        }
+        if (value >= 0n && value <= U64_MAX) {
+            return { tag: "UInt", value0: value };
+        }
+        throw new RangeError(`External const '${name}' bigint ${value} overflows Int64/UInt64`);
+    }
+    if (typeof value === "number") {
+        if (!Object.is(value, -0) && Number.isSafeInteger(value)) {
+            return { tag: "Int", value0: BigInt(value) };
+        }
+        return { tag: "Float", value0: value };
+    }
+    if (typeof value === "string") {
+        return { tag: "String", value0: value };
+    }
+    if (value instanceof Date) {
+        if (Number.isNaN(value.getTime())) {
+            throw new RangeError(`External const '${name}' Date is invalid`);
+        }
+        const utcMs = Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate());
+        return { tag: "Date", value0: Math.floor(utcMs / 86_400_000) };
+    }
+    if (value instanceof BigInt64Array) {
+        return { tag: "IntList", value0: value };
+    }
+    if (value instanceof Float64Array) {
+        return { tag: "FloatList", value0: value };
+    }
+    if (Array.isArray(value)) {
+        if (value.length === 0) {
+            return { tag: "IntList", value0: [] };
+        }
+        if (value.every((v) => typeof v === "string")) {
+            return { tag: "StringList", value0: value };
+        }
+        if (value.every((v) => typeof v === "bigint" ||
+            (typeof v === "number" &&
+                !Object.is(v, -0) &&
+                Number.isSafeInteger(v)))) {
+            const ints = value.map((v) => typeof v === "bigint" ? v : BigInt(v));
+            for (const x of ints) {
+                if (x < I64_MIN || x > I64_MAX) {
+                    throw new RangeError(`External const '${name}' list element ${x} overflows Int64`);
+                }
+            }
+            return { tag: "IntList", value0: ints };
+        }
+        if (value.every((v) => typeof v === "number")) {
+            return { tag: "FloatList", value0: value };
+        }
+        throw new TypeError(`External const '${name}' array must be homogeneous integer, number, or string values`);
+    }
+    throw new TypeError(`Unsupported external const value for '${name}'`);
+}
 function toFfiOptions(options) {
     if (!options)
         return null;
+    const consts = options.consts
+        ? Object.entries(options.consts).map(([name, val]) => ({
+            name,
+            value: toFfiConstValue(name, val),
+        }))
+        : [];
     return {
         fastMath: options.fastMath ?? false,
         optIterLimit: options.optIterLimit ?? null,
         optNodeLimit: options.optNodeLimit ?? null,
+        consts,
     };
 }
 function ipcToSchema(ipcBytes) {
@@ -218,6 +290,24 @@ function valuesToVector(name, rawValues, dtype) {
         }
         return buildBigInt64Vector(dtype, arr.length, bigArr, nullFlags, hasNull);
     }
+    if (DataType.isDate(dtype) && dtype.unit === 0) {
+        const intArr = new Int32Array(arr.length);
+        const nullFlags = new Array(arr.length).fill(false);
+        let hasNull = false;
+        for (let i = 0; i < arr.length; i++) {
+            const val = arr[i];
+            if (val === null || val === undefined) {
+                nullFlags[i] = true;
+                hasNull = true;
+                intArr[i] = 0;
+            }
+            else {
+                intArr[i] = dateToDays(name, val, RingStateError);
+            }
+        }
+        const nullProps = hasNull ? buildNullBitmap(nullFlags) : undefined;
+        return makeVector(makeData({ type: dtype, length: arr.length, data: intArr, ...nullProps }));
+    }
     const out = new Array(arr.length);
     for (let i = 0; i < arr.length; i++) {
         out[i] = arr[i] === undefined ? null : arr[i];
@@ -359,6 +449,12 @@ function rowToTable(row, inputSchema) {
     if (row instanceof RecordBatch) {
         return new Table(row);
     }
+    if (row instanceof StructRow) {
+        const rb = structRowToRecordBatch(row);
+        if (rb !== null) {
+            return new Table(rb);
+        }
+    }
     const entries = extractRowEntries(row);
     if (entries.length === 0) {
         throw new Error("Row object for LiveEngine.put cannot be empty");
@@ -368,7 +464,12 @@ function rowToTable(row, inputSchema) {
     for (const field of inputSchema.fields) {
         if (!entryMap.has(field.name))
             continue;
-        cols[field.name] = valuesToVector(field.name, [entryMap.get(field.name)], field.type);
+        const val = entryMap.get(field.name);
+        if (val === undefined) {
+            throw new RingStateError(`missing required input column '${field.name}'`);
+        }
+        const normalized = validateJsScalarForArrow(field.name, val, field.type, RingStateError);
+        cols[field.name] = valuesToVector(field.name, [normalized], field.type);
     }
     return new Table(cols);
 }
@@ -448,8 +549,17 @@ export class StreamEngine extends MetadataBase {
 }
 /** Stateful live engine with single-entity put previews, cross-section commit, and full-tick step. */
 export class LiveEngine extends MetadataBase {
+    _rowCodec = undefined;
     constructor(inner) {
         super(inner);
+    }
+    _getRowCodec() {
+        if (this._rowCodec === undefined) {
+            const layout = this._inner.rowLayout();
+            this._rowCodec =
+                layout !== null ? new TsRowCodec(layout, RingStateError) : null;
+        }
+        return this._rowCodec;
     }
     static build(plan) {
         const inner = wrapError(() => FfiLiveEngine.build(plan._inner));
@@ -477,14 +587,22 @@ export class LiveEngine extends MetadataBase {
         return ipcToTable(wrapError(() => this._inner.step(ipc)));
     }
     /**
-     * Insert or revise a single entity row.
+     * Insert or revise a single entity row and return the preview row as a plain JS object.
      *
      * Accepts a 1-row Arrow Table/RecordBatch, a plain JS object or class instance,
      * a Map<string, unknown>, or an Arrow StructRow (e.g. table.get(i)).
      */
     put(row) {
+        const codec = this._getRowCodec();
+        if (codec !== null) {
+            const wire = codec.tryEncodeRow(row);
+            if (wire !== null) {
+                const outWire = wrapError(() => this._inner.putRowWire(wire, false));
+                return codec.decodeOutputRow(outWire);
+            }
+        }
         const table = row instanceof Table ? row : rowToTable(row, this._getInputSchema());
-        return ipcToTable(wrapError(() => this._inner.put(tableToIPC(table, "stream"))));
+        return tableRow0ToObject(ipcToTable(wrapError(() => this._inner.put(tableToIPC(table, "stream")))));
     }
     commit() {
         return ipcToTable(wrapError(() => this._inner.commit()));

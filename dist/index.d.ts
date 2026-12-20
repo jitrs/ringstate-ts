@@ -8,10 +8,13 @@ export type ColumnValues = ArrayLike<unknown> | Iterable<unknown>;
 export type TableInput = Table | RecordBatch | Uint8Array | Readonly<Record<string, ColumnValues>> | ReadonlyArray<Record<string, unknown>>;
 /** Accepted single-row input types for LiveEngine.put. */
 export type LiveRowInput = Table | RecordBatch | Map<string, unknown> | StructRow | Record<string, unknown> | object;
+/** Accepted external compile-time constant value in TypeScript. */
+export type ConstInput = number | bigint | boolean | string | Date | ReadonlyArray<number | bigint> | ReadonlyArray<string> | BigInt64Array | Float64Array;
 export interface CompileOptions {
     readonly fastMath?: boolean;
     readonly optIterLimit?: number | null;
     readonly optNodeLimit?: number | null;
+    readonly consts?: Readonly<Record<string, ConstInput>>;
 }
 export declare class RingStateError extends Error {
     constructor(message: string);
@@ -56,7 +59,9 @@ export declare class StreamEngine extends MetadataBase<FfiStreamEngine> {
 }
 /** Stateful live engine with single-entity put previews, cross-section commit, and full-tick step. */
 export declare class LiveEngine extends MetadataBase<FfiLiveEngine> {
+    private _rowCodec;
     private constructor();
+    private _getRowCodec;
     static build(plan: Plan): LiveEngine;
     static compile(script: string, options?: CompileOptions): LiveEngine;
     /**
@@ -66,12 +71,12 @@ export declare class LiveEngine extends MetadataBase<FfiLiveEngine> {
      */
     step(ticks: TableInput): Table;
     /**
-     * Insert or revise a single entity row.
+     * Insert or revise a single entity row and return the preview row as a plain JS object.
      *
      * Accepts a 1-row Arrow Table/RecordBatch, a plain JS object or class instance,
      * a Map<string, unknown>, or an Arrow StructRow (e.g. table.get(i)).
      */
-    put(row: LiveRowInput): Table;
+    put<T = Record<string, unknown>>(row: LiveRowInput): T;
     commit(): Table;
     commitAt(ts: bigint): Table;
     /** Return a reusable Plan handle sharing this engine's compiled execution graph. */

@@ -7,7 +7,7 @@ const _thisDir = dirname(fileURLToPath(import.meta.url));
 const _wasmPath = join(_thisDir, "ringstate_ffi_bg.wasm");
 const _callbackImports = {};
 const CompileOptionsCodec = {
-    size: (value) => ((1 + wireOptionalSize(value.optIterLimit, (__boltffiValue0) => 4)) + wireOptionalSize(value.optNodeLimit, (__boltffiValue0) => 4)),
+    size: (value) => (((1 + wireOptionalSize(value.optIterLimit, (__boltffiValue0) => 4)) + wireOptionalSize(value.optNodeLimit, (__boltffiValue0) => 4)) + wireArraySize(value.consts, (__boltffiValue0) => FfiConstEntryCodec.size(__boltffiValue0))),
     encode: (writer, value) => {
         writer.writeBool(value.fastMath);
         writer.writeOptional(value.optIterLimit, (__boltffiValue0) => {
@@ -16,15 +16,35 @@ const CompileOptionsCodec = {
         writer.writeOptional(value.optNodeLimit, (__boltffiValue0) => {
             writer.writeU32(__boltffiValue0);
         });
+        writer.writeArray(value.consts, (__boltffiValue0) => {
+            FfiConstEntryCodec.encode(writer, __boltffiValue0);
+        });
     },
     decode: (reader) => {
         const fastMath = reader.readBool();
         const optIterLimit = reader.readOptional(() => reader.readU32());
         const optNodeLimit = reader.readOptional(() => reader.readU32());
+        const consts = reader.readArray(() => FfiConstEntryCodec.decode(reader));
         return {
             fastMath: fastMath,
             optIterLimit: optIterLimit,
             optNodeLimit: optNodeLimit,
+            consts: consts,
+        };
+    },
+};
+const FfiConstEntryCodec = {
+    size: (value) => (wireStringSize(value.name) + FfiConstValueCodec.size(value.value)),
+    encode: (writer, value) => {
+        writer.writeString(value.name);
+        FfiConstValueCodec.encode(writer, value.value);
+    },
+    decode: (reader) => {
+        const name = reader.readString();
+        const value = FfiConstValueCodec.decode(reader);
+        return {
+            name: name,
+            value: value,
         };
     },
 };
@@ -199,6 +219,193 @@ const LspSignatureHelpCodec = {
         };
     },
 };
+const RowFieldSpecCodec = {
+    size: (value) => (wireStringSize(value.name) + 4),
+    encode: (writer, value) => {
+        writer.writeString(value.name);
+        RowFieldKindCodec.encode(writer, value.kind);
+    },
+    decode: (reader) => {
+        const name = reader.readString();
+        const kind = RowFieldKindCodec.decode(reader);
+        return {
+            name: name,
+            kind: kind,
+        };
+    },
+};
+const RowLayoutCodec = {
+    size: (value) => ((((4 + 4) + 4) + wireArraySize(value.inputFields, (__boltffiValue0) => RowFieldSpecCodec.size(__boltffiValue0))) + wireArraySize(value.outputFields, (__boltffiValue0) => RowFieldSpecCodec.size(__boltffiValue0))),
+    encode: (writer, value) => {
+        writer.writeU32(value.layoutId);
+        writer.writeU32(value.entityIdx);
+        writer.writeU32(value.timeIdx);
+        writer.writeArray(value.inputFields, (__boltffiValue0) => {
+            RowFieldSpecCodec.encode(writer, __boltffiValue0);
+        });
+        writer.writeArray(value.outputFields, (__boltffiValue0) => {
+            RowFieldSpecCodec.encode(writer, __boltffiValue0);
+        });
+    },
+    decode: (reader) => {
+        const layoutId = reader.readU32();
+        const entityIdx = reader.readU32();
+        const timeIdx = reader.readU32();
+        const inputFields = reader.readArray(() => RowFieldSpecCodec.decode(reader));
+        const outputFields = reader.readArray(() => RowFieldSpecCodec.decode(reader));
+        return {
+            layoutId: layoutId,
+            entityIdx: entityIdx,
+            timeIdx: timeIdx,
+            inputFields: inputFields,
+            outputFields: outputFields,
+        };
+    },
+};
+const FfiConstValueCodec = {
+    size: (value) => {
+        switch (value.tag) {
+            case "Int": return (4 + 8);
+            case "UInt": return (4 + 8);
+            case "Float": return (4 + 8);
+            case "Bool": return (4 + 1);
+            case "String": return (4 + wireStringSize(value.value0));
+            case "Decimal": return (4 + wireStringSize(value.value0));
+            case "Date": return (4 + 4);
+            case "Time": return (4 + 8);
+            case "IntList": return (4 + (4 + (value.value0.length * 8)));
+            case "FloatList": return (4 + (4 + (value.value0.length * 8)));
+            case "StringList": return (4 + wireArraySize(value.value0, (__boltffiValue0) => wireStringSize(__boltffiValue0)));
+        }
+    },
+    encode: (writer, value) => {
+        switch (value.tag) {
+            case "Int":
+                writer.writeI32(0);
+                writer.writeI64(value.value0);
+                break;
+            case "UInt":
+                writer.writeI32(1);
+                writer.writeU64(value.value0);
+                break;
+            case "Float":
+                writer.writeI32(2);
+                writer.writeF64(value.value0);
+                break;
+            case "Bool":
+                writer.writeI32(3);
+                writer.writeBool(value.value0);
+                break;
+            case "String":
+                writer.writeI32(4);
+                writer.writeString(value.value0);
+                break;
+            case "Decimal":
+                writer.writeI32(5);
+                writer.writeString(value.value0);
+                break;
+            case "Date":
+                writer.writeI32(6);
+                writer.writeI32(value.value0);
+                break;
+            case "Time":
+                writer.writeI32(7);
+                writer.writeI64(value.value0);
+                break;
+            case "IntList":
+                writer.writeI32(8);
+                writer.writeArray(value.value0, (__boltffiValue0) => {
+                    writer.writeI64(__boltffiValue0);
+                });
+                break;
+            case "FloatList":
+                writer.writeI32(9);
+                writer.writeArray(value.value0, (__boltffiValue0) => {
+                    writer.writeF64(__boltffiValue0);
+                });
+                break;
+            case "StringList":
+                writer.writeI32(10);
+                writer.writeArray(value.value0, (__boltffiValue0) => {
+                    writer.writeString(__boltffiValue0);
+                });
+                break;
+        }
+    },
+    decode: (reader) => {
+        const tag = reader.readI32();
+        switch (tag) {
+            case 0: return { tag: "Int", value0: reader.readI64() };
+            case 1: return { tag: "UInt", value0: reader.readU64() };
+            case 2: return { tag: "Float", value0: reader.readF64() };
+            case 3: return { tag: "Bool", value0: reader.readBool() };
+            case 4: return { tag: "String", value0: reader.readString() };
+            case 5: return { tag: "Decimal", value0: reader.readString() };
+            case 6: return { tag: "Date", value0: reader.readI32() };
+            case 7: return { tag: "Time", value0: reader.readI64() };
+            case 8: return { tag: "IntList", value0: reader.readI64Array() };
+            case 9: return { tag: "FloatList", value0: reader.readF64Array() };
+            case 10: return { tag: "StringList", value0: reader.readArray(() => reader.readString()) };
+            default: throw new Error(`Unknown FfiConstValue wire tag: ${tag}`);
+        }
+    },
+};
+export const RowFieldKind = {
+    Bool: 0,
+    Int8: 1,
+    Int16: 2,
+    Int32: 3,
+    Int64: 4,
+    UInt8: 5,
+    UInt16: 6,
+    UInt32: 7,
+    UInt64: 8,
+    Float32: 9,
+    Float64: 10,
+    Date: 11,
+    Time: 12,
+    DatetimeMs: 13,
+    DatetimeUs: 14,
+    DatetimeNs: 15,
+    DurationMs: 16,
+    DurationUs: 17,
+    DurationNs: 18,
+    String: 19,
+    Categorical: 20,
+};
+const RowFieldKindCodec = {
+    size: () => 4,
+    encode: (writer, value) => {
+        writer.writeI32(value);
+    },
+    decode: (reader) => {
+        const value = reader.readI32();
+        switch (value) {
+            case 0: return RowFieldKind.Bool;
+            case 1: return RowFieldKind.Int8;
+            case 2: return RowFieldKind.Int16;
+            case 3: return RowFieldKind.Int32;
+            case 4: return RowFieldKind.Int64;
+            case 5: return RowFieldKind.UInt8;
+            case 6: return RowFieldKind.UInt16;
+            case 7: return RowFieldKind.UInt32;
+            case 8: return RowFieldKind.UInt64;
+            case 9: return RowFieldKind.Float32;
+            case 10: return RowFieldKind.Float64;
+            case 11: return RowFieldKind.Date;
+            case 12: return RowFieldKind.Time;
+            case 13: return RowFieldKind.DatetimeMs;
+            case 14: return RowFieldKind.DatetimeUs;
+            case 15: return RowFieldKind.DatetimeNs;
+            case 16: return RowFieldKind.DurationMs;
+            case 17: return RowFieldKind.DurationUs;
+            case 18: return RowFieldKind.DurationNs;
+            case 19: return RowFieldKind.String;
+            case 20: return RowFieldKind.Categorical;
+            default: throw new Error(`Unknown RowFieldKind wire tag: ${value}`);
+        }
+    },
+};
 const _LiveEngineFinalizer = typeof FinalizationRegistry === "undefined"
     ? null
     : new FinalizationRegistry((handle) => {
@@ -282,6 +489,31 @@ export class LiveEngine extends BoltFFIHandle {
         }
         finally {
             _module.freeAlloc(__boltffi_ipcBytes_allocation);
+        }
+    }
+    rowLayout() {
+        this._assertNotDisposed();
+        return _module.readPackedBuffer(_exports.boltffi_method_class_13ringstate_ffi10LiveEngine10row_layout(this._handle), (__boltffiReader) => __boltffiReader.readOptional(() => RowLayoutCodec.decode(__boltffiReader)));
+    }
+    putRowWire(rowBytes, returnIpc) {
+        this._assertNotDisposed();
+        const __boltffi_rowBytes_allocation = _module.allocWireBytes(rowBytes);
+        try {
+            const __boltffiReturnWriter = _module.allocWriter(8);
+            try {
+                const __boltffiError = _exports.boltffi_method_class_13ringstate_ffi10LiveEngine12put_row_wire(this._handle, __boltffi_rowBytes_allocation.ptr, __boltffi_rowBytes_allocation.len, returnIpc, __boltffiReturnWriter.ptr);
+                if (__boltffiError !== 0n) {
+                    const __boltffiErrorReader = _module.takePackedBuffer(__boltffiError);
+                    throw new FfiErrorException(FfiErrorCodec.decode(__boltffiErrorReader));
+                }
+                return _module.takePackedBytes(_module.readerFromWriter(__boltffiReturnWriter).readU64());
+            }
+            finally {
+                _module.freeWriter(__boltffiReturnWriter);
+            }
+        }
+        finally {
+            _module.freeAlloc(__boltffi_rowBytes_allocation);
         }
     }
     commit() {

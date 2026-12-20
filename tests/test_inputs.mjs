@@ -280,7 +280,7 @@ async function main() {
       if (expectedPreview === null) {
         expectedPreview = preview;
       } else {
-        assertTablesEqual(preview, expectedPreview);
+        assert.deepEqual(preview, expectedPreview);
       }
       const committed = l.commit();
       assert.deepEqual(colValues(committed, "ma2"), [10.0]);
@@ -546,18 +546,17 @@ os = pl.col("s")
     };
     const eng = live(allTypesScript);
     const out = eng.put(rowObj);
-    assert.equal(out.numRows, 1);
-    assert.equal(out.getChild("ob").get(0), true);
-    assert.equal(out.getChild("oi8").get(0), -7);
-    assert.equal(out.getChild("oi32").get(0), -70000);
-    assert.equal(out.getChild("ou64").get(0), 12000000000n);
-    assert.equal(out.getChild("of32").get(0), 3.25);
-    assert.equal(out.getChild("of64").get(0), -12.5);
-    assert.ok(Number.isNaN(out.getChild("onan").get(0)));
-    assert.ok(Object.is(out.getChild("onz").get(0), -0.0));
-    assert.equal(out.getChild("onull").get(0), null);
-    assert.equal(out.getChild("ocat").get(0), "TECH");
-    assert.equal(out.getChild("os").get(0), "hello");
+    assert.equal(out.ob, true);
+    assert.equal(out.oi8, -7);
+    assert.equal(out.oi32, -70000);
+    assert.equal(out.ou64, 12000000000n);
+    assert.equal(out.of32, 3.25);
+    assert.equal(out.of64, -12.5);
+    assert.ok(Number.isNaN(out.onan));
+    assert.ok(Object.is(out.onz, -0.0));
+    assert.equal(out.onull, null);
+    assert.equal(out.ocat, "TECH");
+    assert.equal(out.os, "hello");
     eng.free();
 
     // Sliced 1-row Table (offset > 0) must read row 1, not row 0
@@ -568,7 +567,7 @@ os = pl.col("s")
     });
     const engSlice = LiveEngine.build(plan);
     const sliceOut = engSlice.put(twoRows.slice(1, 2));
-    assert.deepEqual(colValues(sliceOut, "ma2"), [99.5]);
+    assert.equal(sliceOut.ma2, 99.5);
     engSlice.free();
 
     // Tightened validation on both fast path and IPC fallback (Decimal schema)
@@ -647,11 +646,11 @@ ons = pl.col("dt_ns")
     });
     const srEng = live(structScript);
     const sr0 = srEng.put(structTbl.get(0));
-    assert.equal(sr0.getChild("od").data[0].values[0], 1);
-    assert.equal(sr0.getChild("ons").data[0].values[0], 20000007n);
+    assert.equal(sr0.od, 1);
+    assert.equal(sr0.ons, 20000007n);
     const sr1 = srEng.put(structTbl.get(1));
-    assert.equal(sr1.getChild("od").data[0].values[0], 19724);
-    assert.equal(sr1.getChild("ons").data[0].values[0], 1700000000000000007n);
+    assert.equal(sr1.od, 19724);
+    assert.equal(sr1.ons, 1700000000000000007n);
     srEng.free();
 
     // Regression P1-2: prototype-chain keys like `toString` / `constructor` report missing column
@@ -689,9 +688,9 @@ opx = pl.col("px")
       t: 123,
       px: null,
     });
-    assert.equal(dpOut.getChild("od").data[0].values[0], 19724);
-    assert.equal(dpOut.getChild("oi8").get(0), -7);
-    assert.equal(dpOut.getChild("ot").get(0), 123n);
+    assert.equal(dpOut.od, 19724);
+    assert.equal(dpOut.oi8, -7);
+    assert.equal(dpOut.ot, 123n);
     assert.throws(
       () => dpEng.put({ sym: "A", ts: 2n, d: 19724, i8: 128, t: 0n, px: null }),
       (err) => err instanceof RingStateError,
@@ -729,6 +728,33 @@ opx = pl.col("px")
       (err) => err instanceof RingStateError,
     );
     surrEng.free();
+
+    // Regression P1: UTF-8 BOM preserved and __proto__ output binding stored as own property
+    const bomProtoScript = `
+schema { sym: String, ts: Int64, s: String, x: Float64 }
+key entity = "sym"
+key time = "ts"
+os = $s
+__proto__ = $x
+`;
+    const bpEng = live(bomProtoScript);
+    const bpOut = bpEng.put({ sym: "A", ts: 1n, s: "\uFEFFABC", x: 42.5 });
+    assert.equal(bpOut.os, "\uFEFFABC");
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(bpOut, "__proto__"),
+      true,
+    );
+    assert.equal(bpOut["__proto__"], 42.5);
+    assert.equal(Object.getPrototypeOf(bpOut), Object.prototype);
+    const bpNull = bpEng.put({ sym: "A", ts: 2n, s: "\uFEFF", x: null });
+    assert.equal(bpNull.os, "\uFEFF");
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(bpNull, "__proto__"),
+      true,
+    );
+    assert.equal(bpNull["__proto__"], null);
+    assert.equal(Object.getPrototypeOf(bpNull), Object.prototype);
+    bpEng.free();
   }
 
   plan.free();

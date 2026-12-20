@@ -348,8 +348,8 @@ async function main() {
     const liveEng = LiveEngine.build(plan);
 
     const p1A = liveEng.put({ timestamp: 1n, symbol: "A", close: 10.0 });
-    assert.deepEqual(colValues(p1A, "ma2"), [10.0]);
-    assert.deepEqual(colValues(p1A, "cs_rank"), [null]);
+    assert.equal(p1A.ma2, 10.0);
+    assert.equal(p1A.cs_rank, null);
 
     // Guard: step() must fail without mutating state while uncommitted put() exists
     assert.throws(
@@ -378,8 +378,8 @@ async function main() {
     // Tick 2: A revised 12.0 -> 14.0; B missing -> null-padded on commit
     liveEng.put({ timestamp: 2n, symbol: "A", close: 12.0 });
     const p2Rev = liveEng.put({ timestamp: 2n, symbol: "A", close: 14.0 });
-    assert.deepEqual(colValues(p2Rev, "ma2"), [12.0]);
-    assert.deepEqual(colValues(p2Rev, "cs_rank"), [null]);
+    assert.equal(p2Rev.ma2, 12.0);
+    assert.equal(p2Rev.cs_rank, null);
     const c2 = liveEng.commit();
 
     // Tick 3: empty tick via commitAt(3n)

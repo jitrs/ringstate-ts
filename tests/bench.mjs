@@ -483,6 +483,47 @@ function buildOptionData(entities, ticks) {
   return { schema, tickTables, liveRows, makeSliceTable };
 }
 
+function hashRows(rows, dumpPath = null) {
+  const h = createHash("sha256");
+  const chunks = dumpPath ? [] : null;
+  if (rows.length === 0) {
+    if (dumpPath) writeFileSync(dumpPath, Buffer.alloc(0));
+    return h.digest("hex");
+  }
+  const colNames = Object.keys(rows[0]);
+  h.update(`${colNames.join(",")}\n`);
+  const nullByte = Buffer.from([0x00]);
+  const validByte = Buffer.from([0x01]);
+  const f64Buf = Buffer.alloc(8);
+  for (const name of colNames) {
+    for (const row of rows) {
+      const val = row[name];
+      if (val === null || val === undefined) {
+        h.update(nullByte);
+        if (chunks) chunks.push(nullByte);
+      } else {
+        const f = Number(val);
+        h.update(validByte);
+        let payload;
+        if (Number.isNaN(f)) {
+          payload = QNAN_LE;
+        } else {
+          f64Buf.writeDoubleLE(f, 0);
+          payload = chunks ? Buffer.from(f64Buf) : f64Buf;
+        }
+        h.update(payload);
+        if (chunks) {
+          chunks.push(validByte, payload);
+        }
+      }
+    }
+  }
+  if (dumpPath && chunks) {
+    writeFileSync(dumpPath, Buffer.concat(chunks));
+  }
+  return h.digest("hex");
+}
+
 function hashTables(tables, dumpPath = null) {
   const h = createHash("sha256");
   const chunks = dumpPath ? [] : null;
@@ -760,7 +801,8 @@ function benchWorkload(w, runs, dumpDir) {
           : buildOptionData(entities, ticks);
 
   const plan = compile(w.script);
-  const outputs = plan.outputSchema.fields.length - 2;
+  const outColNames = plan.outputSchema.fields.map((f) => f.name);
+  const outputs = outColNames.length - 2;
   const results = [];
   const dumpFile = (mode) =>
     dumpDir ? path.join(dumpDir, `${w.name}_${mode}.bin`) : null;
@@ -840,10 +882,10 @@ function benchWorkload(w, runs, dumpDir) {
     us_per_op: round((pMed * 1000.0) / entities, 2),
     p50_us: round(percentile(putCallUs, 0.5), 1),
     p99_us: round(percentile(putCallUs, 0.99), 1),
-    sha256: hashTables(putOuts, dumpFile("live_put")),
+    sha256: hashRows(putOuts, dumpFile("live_put")),
   });
 
-  // 2b. LiveEngine.put_obj (JS plain object -> includes object->Arrow conversion + IPC)
+  // 2b. LiveEngine.put_obj (JS plain object -> compact binary row wire -> native JS object output)
   {
     const warmEng = LiveEngine.build(plan);
     warmEng.step(warmupTable);
@@ -884,7 +926,7 @@ function benchWorkload(w, runs, dumpDir) {
     us_per_op: round((poMed * 1000.0) / entities, 2),
     p50_us: round(percentile(putObjCallUs, 0.5), 1),
     p99_us: round(percentile(putObjCallUs, 0.99), 1),
-    sha256: hashTables(putObjOuts, dumpFile("live_put_obj")),
+    sha256: hashRows(putObjOuts, dumpFile("live_put_obj")),
   });
 
   // 3. LiveEngine cycle (N puts + commit) and isolated commit_only latency

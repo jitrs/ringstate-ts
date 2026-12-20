@@ -41,6 +41,7 @@ import {
   TsRowCodec,
   dateToDays,
   structRowToRecordBatch,
+  tableRow0ToObject,
   validateJsScalarForArrow,
 } from "./row_wire.js";
 
@@ -786,9 +787,7 @@ export class LiveEngine extends MetadataBase<FfiLiveEngine> {
     if (this._rowCodec === undefined) {
       const layout = this._inner.rowLayout();
       this._rowCodec =
-        layout !== null
-          ? new TsRowCodec(layout, this.outputSchema, RingStateError)
-          : null;
+        layout !== null ? new TsRowCodec(layout, RingStateError) : null;
     }
     return this._rowCodec;
   }
@@ -823,25 +822,25 @@ export class LiveEngine extends MetadataBase<FfiLiveEngine> {
   }
 
   /**
-   * Insert or revise a single entity row.
+   * Insert or revise a single entity row and return the preview row as a plain JS object.
    *
    * Accepts a 1-row Arrow Table/RecordBatch, a plain JS object or class instance,
    * a Map<string, unknown>, or an Arrow StructRow (e.g. table.get(i)).
    */
-  put(row: LiveRowInput): Table {
+  put<T = Record<string, unknown>>(row: LiveRowInput): T {
     const codec = this._getRowCodec();
     if (codec !== null) {
       const wire = codec.tryEncodeRow(row);
       if (wire !== null) {
         const outWire = wrapError(() => this._inner.putRowWire(wire, false));
-        return codec.decodeOutputTable(outWire);
+        return codec.decodeOutputRow(outWire) as T;
       }
     }
     const table =
       row instanceof Table ? row : rowToTable(row, this._getInputSchema());
-    return ipcToTable(
-      wrapError(() => this._inner.put(tableToIPC(table, "stream"))),
-    );
+    return tableRow0ToObject(
+      ipcToTable(wrapError(() => this._inner.put(tableToIPC(table, "stream")))),
+    ) as T;
   }
 
   commit(): Table {

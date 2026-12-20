@@ -1,17 +1,12 @@
 import {
   type Data,
   DataType,
-  type Dictionary,
-  type Duration,
   RecordBatch,
   Schema,
-  Struct,
+  type Struct,
   StructRow,
   Table,
   TimeUnit,
-  type Timestamp,
-  makeData,
-  makeVector,
 } from "apache-arrow";
 import {
   RowFieldKind,
@@ -20,7 +15,24 @@ import {
 } from "../pkg/ringstate_ffi.js";
 
 const TEXT_ENCODER = new TextEncoder();
-const NULL_BITMAP = new Uint8Array([0]);
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function setOwnProp(
+  obj: Record<string, unknown>,
+  name: string,
+  val: unknown,
+): void {
+  if (name !== "__proto__") {
+    obj[name] = val;
+  } else {
+    Object.defineProperty(obj, name, {
+      value: val,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+}
 
 const STRING_IS_WELL_FORMED = (
   String.prototype as unknown as { isWellFormed?: () => boolean }
@@ -418,8 +430,6 @@ export class TsRowCodec {
   private readonly entityIdx: number;
   private readonly inputFields: readonly RowFieldSpec[];
   private readonly outputFields: readonly RowFieldSpec[];
-  private readonly outputSchema: Schema;
-  private readonly outStructType: Struct;
   private readonly inValBytes: number;
   private readonly inFixedOffsets: number[];
   private readonly inHeaderLen: number;
@@ -432,25 +442,11 @@ export class TsRowCodec {
   private scratchU8: Uint8Array;
   private scratchView: DataView;
 
-  constructor(
-    layout: RowLayout,
-    outputSchema: Schema,
-    ErrorCtor: RingStateErrorCtor,
-  ) {
+  constructor(layout: RowLayout, ErrorCtor: RingStateErrorCtor) {
     this.layoutId = layout.layoutId >>> 0;
     this.entityIdx = layout.entityIdx;
     this.inputFields = layout.inputFields;
     this.outputFields = layout.outputFields;
-    const fieldByName = new Map(outputSchema.fields.map((f) => [f.name, f]));
-    const orderedFields = layout.outputFields.map((f) => {
-      const arrowField = fieldByName.get(f.name);
-      if (!arrowField) {
-        throw new ErrorCtor(`outputSchema missing field '${f.name}'`);
-      }
-      return arrowField;
-    });
-    this.outputSchema = new Schema(orderedFields);
-    this.outStructType = new Struct(orderedFields);
     this.ErrorCtor = ErrorCtor;
 
     this.inValBytes = (this.inputFields.length + 7) >> 3;
@@ -874,7 +870,7 @@ export class TsRowCodec {
     return this.scratchU8.subarray(0, varPos);
   }
 
-  decodeOutputTable(bytes: Uint8Array): Table {
+  decodeOutputRow(bytes: Uint8Array): Record<string, unknown> {
     if (bytes.length < this.outHeaderLen) {
       throw new this.ErrorCtor(
         `truncated row wire output: got ${bytes.length} bytes, expected >= ${this.outHeaderLen}`,
@@ -889,195 +885,105 @@ export class TsRowCodec {
     }
 
     const n = this.outputFields.length;
-    const children = new Array<Data>(n);
+    const out: Record<string, unknown> = {};
     let varPos = this.outHeaderLen;
 
     for (let i = 0; i < n; i++) {
       const f = this.outputFields[i];
-      const arrowField = this.outputSchema.fields[i];
-      const dtype = arrowField.type;
-      const isValid = (bytes[4 + (i >> 3)] & (1 << (i & 7))) !== 0;
+      if ((bytes[4 + (i >> 3)] & (1 << (i & 7))) === 0) {
+        setOwnProp(out, f.name, null);
+        continue;
+      }
       const off = this.outFixedOffsets[i];
-      const nullProps = isValid
-        ? undefined
-        : { nullBitmap: NULL_BITMAP, nullCount: 1 };
 
       switch (f.kind) {
         case RowFieldKind.Float64:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Float64Array([isValid ? view.getFloat64(off, true) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getFloat64(off, true));
           break;
         case RowFieldKind.Float32:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Float32Array([isValid ? view.getFloat32(off, true) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getFloat32(off, true));
           break;
         case RowFieldKind.Int64:
         case RowFieldKind.Time:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new BigInt64Array([
-              isValid ? view.getBigInt64(off, true) : 0n,
-            ]),
-            ...nullProps,
-          });
-          break;
         case RowFieldKind.DatetimeMs:
         case RowFieldKind.DatetimeUs:
         case RowFieldKind.DatetimeNs:
         case RowFieldKind.DurationMs:
         case RowFieldKind.DurationUs:
-        case RowFieldKind.DurationNs: {
-          const makeBig = makeData as unknown as (props: {
-            type: Timestamp | Duration;
-            length: number;
-            data: BigInt64Array;
-            nullBitmap?: Uint8Array;
-            nullCount?: number;
-          }) => Data<Timestamp | Duration>;
-          children[i] = makeBig({
-            type: dtype as Timestamp | Duration,
-            length: 1,
-            data: new BigInt64Array([
-              isValid ? view.getBigInt64(off, true) : 0n,
-            ]),
-            ...nullProps,
-          });
+        case RowFieldKind.DurationNs:
+          setOwnProp(out, f.name, view.getBigInt64(off, true));
           break;
-        }
         case RowFieldKind.UInt64:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new BigUint64Array([
-              isValid ? view.getBigUint64(off, true) : 0n,
-            ]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getBigUint64(off, true));
           break;
         case RowFieldKind.Int32:
         case RowFieldKind.Date:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Int32Array([isValid ? view.getInt32(off, true) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getInt32(off, true));
           break;
         case RowFieldKind.UInt32:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Uint32Array([isValid ? view.getUint32(off, true) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getUint32(off, true));
           break;
         case RowFieldKind.Int16:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Int16Array([isValid ? view.getInt16(off, true) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getInt16(off, true));
           break;
         case RowFieldKind.UInt16:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Uint16Array([isValid ? view.getUint16(off, true) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getUint16(off, true));
           break;
         case RowFieldKind.Int8:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Int8Array([isValid ? view.getInt8(off) : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, view.getInt8(off));
           break;
         case RowFieldKind.UInt8:
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Uint8Array([isValid ? bytes[off] : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, bytes[off]);
           break;
         case RowFieldKind.Bool: {
-          if (isValid && bytes[off] > 1) {
+          const b = bytes[off];
+          if (b > 1) {
             throw new this.ErrorCtor(
-              `invalid Bool byte ${bytes[off]} in row wire output '${f.name}'`,
+              `invalid Bool byte ${b} in row wire output '${f.name}'`,
             );
           }
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            data: new Uint8Array([isValid && bytes[off] !== 0 ? 1 : 0]),
-            ...nullProps,
-          });
+          setOwnProp(out, f.name, b !== 0);
           break;
         }
-        case RowFieldKind.String: {
-          const byteLen = isValid ? view.getUint32(off, true) : 0;
-          if (varPos + byteLen > bytes.length) {
-            throw new this.ErrorCtor(
-              `truncated row wire UTF-8 payload for '${f.name}'`,
-            );
-          }
-          const strSlice = isValid
-            ? bytes.slice(varPos, varPos + byteLen)
-            : new Uint8Array(0);
-          varPos += byteLen;
-          children[i] = makeData({
-            type: dtype,
-            length: 1,
-            valueOffsets: new Int32Array([0, strSlice.length]),
-            data: strSlice,
-            ...nullProps,
-          });
-          break;
-        }
+        case RowFieldKind.String:
         case RowFieldKind.Categorical: {
-          const dictType = dtype as Dictionary;
-          const byteLen = isValid ? view.getUint32(off, true) : 0;
-          if (varPos + byteLen > bytes.length) {
+          const byteLen = view.getUint32(off, true);
+          const end = varPos + byteLen;
+          if (end > bytes.length) {
             throw new this.ErrorCtor(
               `truncated row wire UTF-8 payload for '${f.name}'`,
             );
           }
-          const strSlice = isValid
-            ? bytes.slice(varPos, varPos + byteLen)
-            : new Uint8Array(0);
-          varPos += byteLen;
-          const dictData = isValid
-            ? makeData({
-                type: dictType.dictionary,
-                length: 1,
-                valueOffsets: new Int32Array([0, strSlice.length]),
-                data: strSlice,
-              })
-            : makeData({
-                type: dictType.dictionary,
-                length: 0,
-                valueOffsets: new Int32Array([0]),
-                data: new Uint8Array(0),
-              });
-          children[i] = makeData({
-            type: dictType,
-            length: 1,
-            data: new Uint32Array([0]),
-            dictionary: makeVector(dictData),
-            ...nullProps,
-          });
+          let decoded: string;
+          if (byteLen === 0) {
+            decoded = "";
+          } else {
+            let s = "";
+            let isAscii = byteLen <= 64;
+            if (isAscii) {
+              for (let j = varPos; j < end; j++) {
+                const c = bytes[j];
+                if (c > 0x7f) {
+                  isAscii = false;
+                  break;
+                }
+                s += String.fromCharCode(c);
+              }
+            }
+            if (isAscii) {
+              decoded = s;
+            } else {
+              try {
+                decoded = TEXT_DECODER.decode(bytes.subarray(varPos, end));
+              } catch (err) {
+                throw new this.ErrorCtor(
+                  `invalid UTF-8 in row wire output '${f.name}': ${String(err)}`,
+                );
+              }
+            }
+          }
+          setOwnProp(out, f.name, decoded);
+          varPos = end;
           break;
         }
       }
@@ -1089,14 +995,31 @@ export class TsRowCodec {
       );
     }
 
-    const structData = makeData({
-      type: this.outStructType,
-      length: 1,
-      children,
-    });
-    return new Table(
-      this.outputSchema,
-      new RecordBatch(this.outputSchema, structData),
-    );
+    return out;
   }
+}
+
+/** Extract row 0 of a 1-row Arrow Table into a plain JS object matching decodeOutputRow types. */
+export function tableRow0ToObject(tbl: Table): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of tbl.schema.fields) {
+    const vec = tbl.getChild(field.name);
+    if (!vec || vec.length === 0 || !vec.isValid(0)) {
+      setOwnProp(out, field.name, null);
+      continue;
+    }
+    const dtype = field.type;
+    if (DataType.isDate(dtype) && dtype.unit === 0) {
+      setOwnProp(out, field.name, (vec.data[0].values as Int32Array)[0]);
+    } else if (
+      DataType.isTimestamp(dtype) ||
+      DataType.isDuration(dtype) ||
+      DataType.isTime(dtype)
+    ) {
+      setOwnProp(out, field.name, (vec.data[0].values as BigInt64Array)[0]);
+    } else {
+      setOwnProp(out, field.name, vec.get(0));
+    }
+  }
+  return out;
 }

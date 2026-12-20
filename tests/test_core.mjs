@@ -512,6 +512,123 @@ cs_rank = RANK(ma2).over("timestamp")
     sEng.free();
   }
 
+  // 8. External compile-time consts (scalars, Decimal string, Date, List[Int64]/List[String])
+  {
+    const constScript = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+    fee: Decimal(18, 6)
+    trade_date: Date
+    sector: String
+}
+key entity = "symbol"
+key time = "timestamp"
+
+const W: Int64
+const ALPHA: Float64
+const FEE_RATE: Decimal(18, 6)
+const CUTOFF: Date
+const USE_EMA: Bool
+const WINDOWS: List[Int64]
+const SECTORS: List[String]
+
+for w in WINDOWS {
+    ma_{w} = MEAN($close, w).over("symbol") * ALPHA
+}
+in_pool = IS_IN($sector, SECTORS)
+net_fee = $fee + FEE_RATE
+after_cutoff = $trade_date >= CUTOFF
+selected = if(USE_EMA, EMA($close, W).over("symbol"), MEAN($close, W).over("symbol"))
+`;
+    const consts = {
+      W: 2,
+      ALPHA: 1.5,
+      FEE_RATE: "0.000250",
+      CUTOFF: new Date(Date.UTC(2024, 0, 2)),
+      USE_EMA: true,
+      WINDOWS: [2, 3],
+      SECTORS: ["TECH", "FIN"],
+    };
+    const plan = compile(constScript, { consts });
+    const names = new Set(fieldNames(plan.outputSchema));
+    for (const col of [
+      "ma_2",
+      "ma_3",
+      "in_pool",
+      "net_fee",
+      "after_cutoff",
+      "selected",
+    ]) {
+      assert.ok(names.has(col), `missing output col ${col}`);
+    }
+
+    assert.throws(
+      () => compile(constScript),
+      (err) => err instanceof RingStateError && err.message.includes("E205"),
+    );
+    assert.throws(
+      () => compile(constScript, { consts: { ...consts, EXTRA: 1 } }),
+      (err) => err instanceof RingStateError && err.message.includes("E301"),
+    );
+    assert.throws(
+      () => compile(constScript, { consts: { ...consts, W: 2.5 } }),
+      (err) => err instanceof RingStateError && err.message.includes("E401"),
+    );
+    // Date object must not silently coerce to Int64
+    assert.throws(
+      () =>
+        compile(constScript, {
+          consts: { ...consts, W: new Date(Date.UTC(2024, 0, 2)) },
+        }),
+      (err) => err instanceof RingStateError && err.message.includes("E401"),
+    );
+    // Invalid Date -> RangeError
+    assert.throws(
+      () =>
+        compile(constScript, {
+          consts: { ...consts, CUTOFF: new Date("invalid") },
+        }),
+      (err) => err instanceof RangeError,
+    );
+    plan.free();
+
+    // Negative zero (-0.0) must preserve IEEE-754 sign bit in scalar and array consts
+    const negZeroScript = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+const Z: Float64
+const ZS: List[Float64]
+z_out = Z
+for x in ZS {
+    arr_out = x
+}
+`;
+    const nzEng = stream(negZeroScript, {
+      consts: { Z: -0.0, ZS: [-0.0] },
+    });
+    const nzOut = nzEng.step({
+      timestamp: new BigInt64Array([1n]),
+      symbol: ["A"],
+      close: new Float64Array([1.0]),
+    });
+    assert.ok(
+      Object.is(colValues(nzOut, "z_out")[0], -0),
+      "scalar -0.0 must preserve sign bit",
+    );
+    assert.ok(
+      Object.is(colValues(nzOut, "arr_out")[0], -0),
+      "array -0.0 must preserve sign bit",
+    );
+    nzEng.free();
+  }
+
   console.log("ringstate-ts test_core: ALL CHECKS PASSED");
 }
 

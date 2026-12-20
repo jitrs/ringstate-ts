@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-A unified batch-and-streaming compute engine for time-series and cross-sectional workloads. Write indicator expressions in a declarative DSL, compile them once in Rust with global common subexpression elimination, and run batch, incremental streaming, and live single-entity updates in Python and TypeScript/WASM.
+A unified batch-and-streaming compute engine for time-series and cross-sectional workloads. Write expressions in a declarative DSL, compile them once in Rust with global common subexpression elimination, and run batch, incremental streaming, and live single-entity updates in Python and TypeScript/WASM.
 
 - **Documentation**: [English](https://jitrs.github.io/ringstate-docs/) · [简体中文](https://jitrs.github.io/ringstate-docs/zh-cn/)
 - **Python SDK**: [ringstate-py](https://github.com/jitrs/ringstate-py)
@@ -13,7 +13,7 @@ A unified batch-and-streaming compute engine for time-series and cross-sectional
 
 - **One script, three consistent modes**: A single immutable `Plan` drives `BatchEngine`, `StreamEngine`, and `LiveEngine`. Algebraic, rolling, regression, and cross-sectional operators produce bit-exact results across modes and languages; option-pricing `exp`/`ln` transcendentals stay within `1.4e-14` between `x86_64` and `wasm32`.
 - **Static compilation and fixed-capacity state**: Schema checks, global common subexpression elimination, and lookahead rejection happen at compile time. Streaming and live engines use fixed-capacity ring buffers for `O(1)` per-cross-section updates with no internal global thread pool.
-- **Built-in operators, presets, and LSP**: Ships with 151 operators and 31 presets across 9 domains, covering rolling statistics, online regression, cross-sectional ranking, option pricing, and custom window frames. Both Python and TypeScript SDKs include a built-in language server (LSP).
+- **Built-in operators, presets, and LSP**: Ships with 151 operators and 33 presets across 9 domains, covering rolling statistics, online regression, cross-sectional ranking, option pricing, and custom window frames. Both Python and TypeScript SDKs include a built-in language server (LSP).
 
 ## Execution Modes
 

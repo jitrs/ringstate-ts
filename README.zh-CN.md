@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-面向时序与截面计算的流批一体计算引擎。以声明式 DSL 编写指标表达式，经 Rust 静态编译与全局公共子表达式消除，在 Python 和 TypeScript/WASM 上驱动批处理、增量流与实时单实体更新。
+面向时序与截面计算的流批一体计算引擎。以声明式 DSL 编写表达式，经 Rust 静态编译与全局公共子表达式消除，在 Python 和 TypeScript/WASM 上驱动批处理、增量流与实时单实体更新。
 
 - **在线文档**：[English](https://jitrs.github.io/ringstate-docs/) · [简体中文](https://jitrs.github.io/ringstate-docs/zh-cn/)
 - **Python SDK**：[ringstate-py](https://github.com/jitrs/ringstate-py)
@@ -13,7 +13,7 @@
 
 - **一份脚本，三种模式一致**：同一份静态编译产物 `Plan` 直接复用于 `BatchEngine`、`StreamEngine` 与 `LiveEngine`，代数、滚动、回归与截面算子在批流与跨语言间逐位一致，期权超越函数 `exp`/`ln` 跨架构差异不大于 `1.4e-14`。
 - **静态编译与固定容量状态**：编译期完成 Schema 校验、全局公共子表达式消除与前视依赖拦截；流式与实时引擎以固定容量状态环维持每个截面 `O(1)` 增量更新，不在内部创建全局线程池。
-- **开箱即用的算子与预置**：内置 151 个算子与 9 个行业的 31 套预置脚本，覆盖滚动统计、在线回归、截面排序、期权定价与自定义窗口帧；Python 与 TypeScript SDK 均内置语言服务 LSP。
+- **开箱即用的算子与预置**：内置 151 个算子与 9 个行业的 33 套预置脚本，覆盖滚动统计、在线回归、截面排序、期权定价与自定义窗口帧；Python 与 TypeScript SDK 均内置语言服务 LSP。
 
 ## 三种执行模式
 

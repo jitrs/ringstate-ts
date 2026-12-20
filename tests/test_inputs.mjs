@@ -484,6 +484,253 @@ ma2 = MEAN($close, 2).over("symbol")
     utcLive.free();
   }
 
+  // 6. Binary row wire parity (all supported types, NaN vs null vs -0.0, sliced Table, tightened validation)
+  {
+    const allTypesScript = `
+schema {
+    sym: String
+    ts: Int64
+    b: Bool
+    i8: Int8
+    i32: Int32
+    u64: UInt64
+    f32: Float32
+    f64: Float64
+    f_nan: Float64
+    f_nz: Float64
+    f_null: Float64
+    d: Date
+    t: Time
+    dt_us: Datetime("us")
+    du_ms: Duration("ms")
+    cat: Categorical
+    s: String
+}
+key entity = "sym"
+key time = "ts"
+ob = pl.col("b")
+oi8 = pl.col("i8")
+oi32 = pl.col("i32")
+ou64 = pl.col("u64")
+of32 = pl.col("f32")
+of64 = pl.col("f64")
+onan = pl.col("f_nan")
+onz = pl.col("f_nz")
+onull = pl.col("f_null")
+od = pl.col("d")
+ot = pl.col("t")
+odt = pl.col("dt_us")
+odu = pl.col("du_ms")
+ocat = pl.col("cat")
+os = pl.col("s")
+`;
+    const rowObj = {
+      sym: "AAPL",
+      ts: 100n,
+      b: true,
+      i8: -7,
+      i32: -70000,
+      u64: 12000000000n,
+      f32: 3.25,
+      f64: -12.5,
+      f_nan: Number.NaN,
+      f_nz: -0.0,
+      f_null: null,
+      d: new Date("2024-01-02T00:00:00.000Z"),
+      t: 34200000000000n,
+      dt_us: new Date("2024-01-02T09:30:00.000Z"),
+      du_ms: 2500n,
+      cat: "TECH",
+      s: "hello",
+      extraIgnored: Symbol("ignored"),
+    };
+    const eng = live(allTypesScript);
+    const out = eng.put(rowObj);
+    assert.equal(out.numRows, 1);
+    assert.equal(out.getChild("ob").get(0), true);
+    assert.equal(out.getChild("oi8").get(0), -7);
+    assert.equal(out.getChild("oi32").get(0), -70000);
+    assert.equal(out.getChild("ou64").get(0), 12000000000n);
+    assert.equal(out.getChild("of32").get(0), 3.25);
+    assert.equal(out.getChild("of64").get(0), -12.5);
+    assert.ok(Number.isNaN(out.getChild("onan").get(0)));
+    assert.ok(Object.is(out.getChild("onz").get(0), -0.0));
+    assert.equal(out.getChild("onull").get(0), null);
+    assert.equal(out.getChild("ocat").get(0), "TECH");
+    assert.equal(out.getChild("os").get(0), "hello");
+    eng.free();
+
+    // Sliced 1-row Table (offset > 0) must read row 1, not row 0
+    const twoRows = new Table({
+      timestamp: makeVector(new BigInt64Array([1n, 2n])),
+      symbol: vectorFromArray(["A", "B"], new Utf8()),
+      close: makeVector(new Float64Array([10.0, 99.5])),
+    });
+    const engSlice = LiveEngine.build(plan);
+    const sliceOut = engSlice.put(twoRows.slice(1, 2));
+    assert.deepEqual(colValues(sliceOut, "ma2"), [99.5]);
+    engSlice.free();
+
+    // Tightened validation on both fast path and IPC fallback (Decimal schema)
+    const fastScript = `
+schema { symbol: String, timestamp: Int64, close: Float64, qty: Int32, flag: Bool }
+key entity = "symbol"
+key time = "timestamp"
+o = pl.col("close") + pl.col("qty").cast(pl.Float64)
+f = pl.col("flag")
+`;
+    const fallbackScript = `
+schema { symbol: String, timestamp: Int64, close: Float64, qty: Int32, flag: Bool, px: Decimal(18, 4) }
+key entity = "symbol"
+key time = "timestamp"
+o = pl.col("close") + pl.col("qty").cast(pl.Float64)
+f = pl.col("flag")
+p = pl.col("px")
+`;
+    const baseRow = {
+      symbol: "A",
+      timestamp: 1n,
+      close: 10.0,
+      qty: 5,
+      flag: true,
+    };
+    const badPatches = [
+      { close: true },
+      { qty: true },
+      { qty: 1.5 },
+      { close: "10.0" },
+      { flag: 1 },
+      { symbol: 123 },
+      { close: undefined },
+    ];
+    for (const patch of badPatches) {
+      const fEng = live(fastScript);
+      assert.throws(
+        () => fEng.put({ ...baseRow, ...patch }),
+        (err) => err instanceof RingStateError,
+      );
+      fEng.free();
+
+      const fbEng = live(fallbackScript);
+      assert.throws(
+        () => fbEng.put({ ...baseRow, ...patch }),
+        (err) => err instanceof RingStateError,
+      );
+      fbEng.free();
+    }
+
+    // Regression P0-1: StructRow (table.get(i)) with DateDay and Timestamp(ns) preserves exact values
+    const structScript = `
+schema { sym: String, ts: Int64, d: Date, dt_ns: Datetime("ns") }
+key entity = "sym"
+key time = "ts"
+od = pl.col("d")
+ons = pl.col("dt_ns")
+`;
+    const structTbl = new Table({
+      sym: vectorFromArray(["A", "B"], new Utf8()),
+      ts: makeVector(new BigInt64Array([1n, 2n])),
+      d: makeVector(
+        makeData({
+          type: new (await import("apache-arrow")).DateDay(),
+          length: 2,
+          data: new Int32Array([1, 19724]),
+        }),
+      ),
+      dt_ns: makeVector(
+        makeData({
+          type: new (await import("apache-arrow")).TimestampNanosecond(),
+          length: 2,
+          data: new BigInt64Array([20000007n, 1700000000000000007n]),
+        }),
+      ),
+    });
+    const srEng = live(structScript);
+    const sr0 = srEng.put(structTbl.get(0));
+    assert.equal(sr0.getChild("od").data[0].values[0], 1);
+    assert.equal(sr0.getChild("ons").data[0].values[0], 20000007n);
+    const sr1 = srEng.put(structTbl.get(1));
+    assert.equal(sr1.getChild("od").data[0].values[0], 19724);
+    assert.equal(sr1.getChild("ons").data[0].values[0], 1700000000000000007n);
+    srEng.free();
+
+    // Regression P1-2: prototype-chain keys like `toString` / `constructor` report missing column
+    const protoScript = `
+schema { sym: String, ts: Int64, toString: Float64 }
+key entity = "sym"
+key time = "ts"
+o = pl.col("toString")
+`;
+    const protoEng = live(protoScript);
+    assert.throws(
+      () => protoEng.put({ sym: "A", ts: 1n }),
+      (err) =>
+        err instanceof RingStateError &&
+        err.message.includes("missing required input column 'toString'"),
+    );
+    protoEng.free();
+
+    // Regression P1-3 & P1-4: Date epoch-day parity across wire & IPC + Int8 bounds + bigint->Int8 + lone surrogate
+    const dateParityScript = `
+schema { sym: String, ts: Int64, d: Date, i8: Int8, t: Time, px: Decimal(10, 2) }
+key entity = "sym"
+key time = "ts"
+od = pl.col("d")
+oi8 = pl.col("i8")
+ot = pl.col("t")
+opx = pl.col("px")
+`;
+    const dpEng = live(dateParityScript);
+    const dpOut = dpEng.put({
+      sym: "A",
+      ts: 1n,
+      d: 19724,
+      i8: -7n,
+      t: 123,
+      px: null,
+    });
+    assert.equal(dpOut.getChild("od").data[0].values[0], 19724);
+    assert.equal(dpOut.getChild("oi8").get(0), -7);
+    assert.equal(dpOut.getChild("ot").get(0), 123n);
+    assert.throws(
+      () => dpEng.put({ sym: "A", ts: 2n, d: 19724, i8: 128, t: 0n, px: null }),
+      (err) => err instanceof RingStateError,
+    );
+    assert.throws(
+      () =>
+        dpEng.put({
+          sym: "A",
+          ts: 2n,
+          d: new Date("invalid"),
+          i8: 1,
+          t: 0n,
+          px: null,
+        }),
+      (err) => err instanceof RingStateError,
+    );
+    assert.throws(
+      () =>
+        dpEng.put({
+          sym: "\uD83D",
+          ts: 2n,
+          d: 19724,
+          i8: 1,
+          t: 0n,
+          px: null,
+        }),
+      (err) => err instanceof RingStateError,
+    );
+    dpEng.free();
+
+    // Lone surrogate rejected on wire fast path too
+    const surrEng = live(fastScript);
+    assert.throws(
+      () => surrEng.put({ ...baseRow, symbol: "\uD83D" }),
+      (err) => err instanceof RingStateError,
+    );
+    surrEng.free();
+  }
+
   plan.free();
   console.log("ringstate-ts test_inputs: ALL CHECKS PASSED");
 }

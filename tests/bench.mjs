@@ -1,10 +1,10 @@
 // Self-contained performance & bit-exact parity benchmark suite for ringstate-ts.
 // 1:1 isomorphic with packages/ringstate-py/tests/bench.py for StreamEngine and LiveEngine.
-// Uses zero third-party dependencies beyond apache-arrow and Node.js built-ins.
+// Uses zero third-party dependencies beyond apache-arrow and Bun/Node built-ins.
 //
 // Usage:
-//   node packages/ringstate-ts/tests/bench.mjs
-//   node packages/ringstate-ts/tests/bench.mjs --json
+//   bun packages/ringstate-ts/tests/bench.mjs
+//   bun packages/ringstate-ts/tests/bench.mjs --json
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -128,6 +128,140 @@ gamma = OPT_GAMMA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model
 vega  = OPT_VEGA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
 theta = OPT_THETA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
 rho   = OPT_RHO($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+`,
+  },
+  {
+    name: "lob_hft",
+    kind: "lob",
+    entities: 64,
+    ticks: 128,
+    script: `
+schema {
+    symbol: String
+    timestamp: Int64
+    bid_px1: Float64
+    bid_sz1: Float64
+    bid_px2: Float64
+    bid_sz2: Float64
+    bid_px3: Float64
+    bid_sz3: Float64
+    ask_px1: Float64
+    ask_sz1: Float64
+    ask_px2: Float64
+    ask_sz2: Float64
+    ask_px3: Float64
+    ask_sz3: Float64
+    trade_px: Float64
+    trade_vol: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+let mid   = 0.5 * ($bid_px1 + $ask_px1)
+let sprd  = $ask_px1 - $bid_px1
+let l1_sz = $bid_sz1 + $ask_sz1 + 1e-12
+let b_dep = $bid_sz1 + $bid_sz2 + $bid_sz3
+let a_dep = $ask_sz1 + $ask_sz2 + $ask_sz3
+let l3_sz = b_dep + a_dep + 1e-12
+let mp    = $bid_px1 + sprd * ($bid_sz1 / l1_sz)
+let o1    = ($bid_sz1 - $ask_sz1) / l1_sz
+let o3    = (b_dep - a_dep) / l3_sz
+
+mid_price      = mid
+spread_bps     = 10000.0 * sprd / (mid + 1e-12)
+micro_price    = mp
+micro_edge_bps = 10000.0 * (mp - mid) / (mid + 1e-12)
+obi_l1         = o1
+obi_l3         = o3
+depth_ratio_l3 = b_dep / (a_dep + 1e-12)
+book_slope_bid = ($bid_sz3 - $bid_sz1) / (($bid_px1 - $bid_px3) + 1e-12)
+book_slope_ask = ($ask_sz3 - $ask_sz1) / (($ask_px3 - $ask_px1) + 1e-12)
+
+let pb1 = REF($bid_px1, 1).over("symbol")
+let sb1 = REF($bid_sz1, 1).over("symbol")
+let pa1 = REF($ask_px1, 1).over("symbol")
+let sa1 = REF($ask_sz1, 1).over("symbol")
+let eb1 = if($bid_px1 > pb1, $bid_sz1, if($bid_px1 == pb1, $bid_sz1 - sb1, -sb1))
+let ea1 = if($ask_px1 < pa1, $ask_sz1, if($ask_px1 == pa1, $ask_sz1 - sa1, -sa1))
+let ofi1 = eb1 - ea1
+
+let pb2 = REF($bid_px2, 1).over("symbol")
+let sb2 = REF($bid_sz2, 1).over("symbol")
+let pa2 = REF($ask_px2, 1).over("symbol")
+let sa2 = REF($ask_sz2, 1).over("symbol")
+let eb2 = if($bid_px2 > pb2, $bid_sz2, if($bid_px2 == pb2, $bid_sz2 - sb2, -sb2))
+let ea2 = if($ask_px2 < pa2, $ask_sz2, if($ask_px2 == pa2, $ask_sz2 - sa2, -sa2))
+let ofi2 = eb2 - ea2
+
+let pb3 = REF($bid_px3, 1).over("symbol")
+let sb3 = REF($bid_sz3, 1).over("symbol")
+let pa3 = REF($ask_px3, 1).over("symbol")
+let sa3 = REF($ask_sz3, 1).over("symbol")
+let eb3 = if($bid_px3 > pb3, $bid_sz3, if($bid_px3 == pb3, $bid_sz3 - sb3, -sb3))
+let ea3 = if($ask_px3 < pa3, $ask_sz3, if($ask_px3 == pa3, $ask_sz3 - sa3, -sa3))
+let ofi3 = eb3 - ea3
+
+let mlofi = 0.5 * ofi1 + 0.3 * ofi2 + 0.2 * ofi3
+let ofi_z = ZSCORE(mlofi, 20).over("symbol")
+
+ofi_l1         = ofi1
+ofi_l2         = ofi2
+ofi_l3         = ofi3
+mlofi_weighted = mlofi
+ofi_sum_20     = SUM(mlofi, 20).over("symbol")
+ofi_zscore_20  = ofi_z
+
+let d_trade    = DELTA($trade_px, 1).over("symbol")
+let d_mid      = DELTA(mid, 1).over("symbol")
+let mid_ret    = LOG_RETURN(mid, 1).over("symbol")
+let sigma_ewm  = EWM_STD(d_trade, span=20).over("symbol")
+let z_bvc      = d_trade / (sigma_ewm * 1.4142135623730951 + 1e-12)
+let buy_prob   = 0.5 * (1.0 + ERF(z_bvc))
+let buy_vol    = $trade_vol * buy_prob
+let sell_vol   = $trade_vol * (1.0 - buy_prob)
+let signed_vol = buy_vol - sell_vol
+let vpin       = SUM(ABS(buy_vol - sell_vol), 20).over("symbol") / (SUM($trade_vol, 20).over("symbol") + 1e-12)
+let roll_cov   = COV(d_mid, REF(d_mid, 1).over("symbol"), 20).over("symbol")
+let rvol       = STD(mid_ret, 20).over("symbol")
+
+bvc_buy_prob    = buy_prob
+vpin_20         = vpin
+kyle_lambda_20  = BETA(d_mid, signed_vol, 20).over("symbol")
+roll_spread_20  = 2.0 * SQRT(GREATER(0.0, -roll_cov))
+realized_vol_20 = rvol
+
+let alpha_sig = 0.5 * o1 + 0.3 * o3 + 0.2 * CLIP(FILL_NULL(ofi_z, 0.0), -3.0, 3.0) / 3.0
+let res_px    = mid + 0.5 * sprd * alpha_sig
+
+alpha_forecast    = alpha_sig
+reservation_price = res_px
+quote_skew_bps    = 10000.0 * (res_px - mid) / (mid + 1e-12)
+toxicity_rank     = RANK(vpin).over("timestamp")
+`,
+  },
+  {
+    name: "mixed_dtypes",
+    kind: "mixed",
+    entities: 64,
+    ticks: 128,
+    script: `
+schema {
+    timestamp: Int64
+    symbol: String
+    sector: String
+    qty: Int64
+    active: Bool
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+let notional = $close * $qty
+let ma10 = MEAN(notional, 10, min_samples=1).over("symbol")
+let sec_mean = MEAN(notional).over(["timestamp", "sector"])
+gated_notional = if($active & ($close > 0.0), notional - ma10, 0.0)
+sector_rel = notional - sec_mean
+sector_rank = RANK(notional).over(["timestamp", "sector"])
 `,
   },
 ];
@@ -404,13 +538,226 @@ function round(v, d = 3) {
   return Math.round(v * f) / f;
 }
 
+function buildLobData(entities, ticks) {
+  const floatCols = [
+    "bid_px1",
+    "bid_sz1",
+    "bid_px2",
+    "bid_sz2",
+    "bid_px3",
+    "bid_sz3",
+    "ask_px1",
+    "ask_sz1",
+    "ask_px2",
+    "ask_sz2",
+    "ask_px3",
+    "ask_sz3",
+    "trade_px",
+    "trade_vol",
+  ];
+  const schema = new Schema([
+    new Field("timestamp", new Int64(), false),
+    new Field("symbol", new Utf8(), false),
+    ...floatCols.map((c) => new Field(c, new Float64(), false)),
+  ]);
+  const rng = new Lcg(20261221);
+  const symbols = Array.from(
+    { length: entities },
+    (_, i) => `LOB${String(i).padStart(3, "0")}`,
+  );
+  const mids = Array.from({ length: entities }, (_, i) => 100.0 + i * 0.25);
+  const all = {
+    timestamp: [],
+    symbol: [],
+    ...Object.fromEntries(floatCols.map((c) => [c, []])),
+  };
+  const tickTables = [];
+  const liveRows = [];
+
+  for (let t = 1; t <= ticks; t++) {
+    const tBig = BigInt(t);
+    const tTs = new BigInt64Array(entities);
+    const tSym = new Array(entities);
+    const tF = Object.fromEntries(
+      floatCols.map((c) => [c, new Float64Array(entities)]),
+    );
+    const tRows = new Array(entities);
+
+    for (let i = 0; i < entities; i++) {
+      mids[i] = Math.max(1.0, mids[i] * (1.0 + (rng.nextF64() - 0.5) * 0.004));
+      const m = mids[i];
+      const halfSprd = 0.01 + rng.nextF64() * 0.03;
+      const bp1 = m - halfSprd;
+      const ap1 = m + halfSprd;
+      const vals = {
+        bid_px1: bp1,
+        bid_sz1: 10.0 + rng.nextF64() * 90.0,
+        bid_px2: bp1 - 0.02,
+        bid_sz2: 20.0 + rng.nextF64() * 120.0,
+        bid_px3: bp1 - 0.05,
+        bid_sz3: 30.0 + rng.nextF64() * 150.0,
+        ask_px1: ap1,
+        ask_sz1: 10.0 + rng.nextF64() * 90.0,
+        ask_px2: ap1 + 0.02,
+        ask_sz2: 20.0 + rng.nextF64() * 120.0,
+        ask_px3: ap1 + 0.05,
+        ask_sz3: 30.0 + rng.nextF64() * 150.0,
+        trade_px: m + (rng.nextF64() - 0.5) * 2.0 * halfSprd,
+        trade_vol: 1.0 + rng.nextF64() * 50.0,
+      };
+      tTs[i] = tBig;
+      tSym[i] = symbols[i];
+      all.timestamp.push(tBig);
+      all.symbol.push(symbols[i]);
+      const rowCols = {
+        timestamp: makeVector(new BigInt64Array([tBig])),
+        symbol: vectorFromArray([symbols[i]], new Utf8()),
+      };
+      for (const c of floatCols) {
+        tF[c][i] = vals[c];
+        all[c].push(vals[c]);
+        rowCols[c] = makeVector(new Float64Array([vals[c]]));
+      }
+      tRows[i] = new Table(rowCols);
+    }
+    const tickCols = {
+      timestamp: makeVector(tTs),
+      symbol: vectorFromArray(tSym, new Utf8()),
+    };
+    for (const c of floatCols) {
+      tickCols[c] = makeVector(tF[c]);
+    }
+    tickTables.push(new Table(tickCols));
+    liveRows.push(tRows);
+  }
+
+  const makeSliceTable = (startTickIdx, endTickIdx) => {
+    const startRow = startTickIdx * entities;
+    const endRow = endTickIdx * entities;
+    const cols = {
+      timestamp: makeVector(
+        BigInt64Array.from(all.timestamp.slice(startRow, endRow)),
+      ),
+      symbol: vectorFromArray(all.symbol.slice(startRow, endRow), new Utf8()),
+    };
+    for (const c of floatCols) {
+      cols[c] = makeVector(Float64Array.from(all[c].slice(startRow, endRow)));
+    }
+    return new Table(cols);
+  };
+
+  return { schema, tickTables, liveRows, makeSliceTable };
+}
+
+function buildMixedData(entities, ticks) {
+  const rng = new Lcg(20261222);
+  const symbols = Array.from(
+    { length: entities },
+    (_, i) => `MIX${String(i).padStart(3, "0")}`,
+  );
+  const sectors = Array.from({ length: entities }, (_, i) => `SEC${i % 4}`);
+  const prices = Array.from({ length: entities }, (_, i) => 50.0 + i * 0.75);
+  const allTs = [];
+  const allSym = [];
+  const allSec = [];
+  const allQty = [];
+  const allAct = [];
+  const allClose = [];
+  const tickTables = [];
+  const liveRows = [];
+
+  for (let t = 1; t <= ticks; t++) {
+    const tBig = BigInt(t);
+    const tTs = new BigInt64Array(entities);
+    const tSym = new Array(entities);
+    const tSec = new Array(entities);
+    const tQty = new BigInt64Array(entities);
+    const tAct = new Array(entities);
+    const tClose = new Float64Array(entities);
+    const tRows = new Array(entities);
+    for (let i = 0; i < entities; i++) {
+      prices[i] = Math.max(
+        1.0,
+        prices[i] * (1.0 + (rng.nextF64() - 0.5) * 0.03),
+      );
+      const qty = BigInt(10 + Math.trunc(rng.nextF64() * 500.0));
+      const active = (i + t) % 5 !== 0;
+      tTs[i] = tBig;
+      tSym[i] = symbols[i];
+      tSec[i] = sectors[i];
+      tQty[i] = qty;
+      tAct[i] = active;
+      tClose[i] = prices[i];
+      allTs.push(tBig);
+      allSym.push(symbols[i]);
+      allSec.push(sectors[i]);
+      allQty.push(qty);
+      allAct.push(active);
+      allClose.push(prices[i]);
+      tRows[i] = new Table({
+        timestamp: makeVector(new BigInt64Array([tBig])),
+        symbol: vectorFromArray([symbols[i]], new Utf8()),
+        sector: vectorFromArray([sectors[i]], new Utf8()),
+        qty: makeVector(new BigInt64Array([qty])),
+        active: vectorFromArray([active], new Bool()),
+        close: makeVector(new Float64Array([prices[i]])),
+      });
+    }
+    tickTables.push(
+      new Table({
+        timestamp: makeVector(tTs),
+        symbol: vectorFromArray(tSym, new Utf8()),
+        sector: vectorFromArray(tSec, new Utf8()),
+        qty: makeVector(tQty),
+        active: vectorFromArray(tAct, new Bool()),
+        close: makeVector(tClose),
+      }),
+    );
+    liveRows.push(tRows);
+  }
+
+  const makeSliceTable = (startTickIdx, endTickIdx) => {
+    const startRow = startTickIdx * entities;
+    const endRow = endTickIdx * entities;
+    return new Table({
+      timestamp: makeVector(BigInt64Array.from(allTs.slice(startRow, endRow))),
+      symbol: vectorFromArray(allSym.slice(startRow, endRow), new Utf8()),
+      sector: vectorFromArray(allSec.slice(startRow, endRow), new Utf8()),
+      qty: makeVector(BigInt64Array.from(allQty.slice(startRow, endRow))),
+      active: vectorFromArray(allAct.slice(startRow, endRow), new Bool()),
+      close: makeVector(Float64Array.from(allClose.slice(startRow, endRow))),
+    });
+  };
+
+  return { tickTables, liveRows, makeSliceTable };
+}
+
+function tableToRowObj(rowTbl) {
+  const obj = {};
+  for (const field of rowTbl.schema.fields) {
+    obj[field.name] = rowTbl.getChild(field.name).get(0);
+  }
+  return obj;
+}
+
+function percentile(samples, q) {
+  if (samples.length === 0) return 0.0;
+  const s = [...samples].sort((a, b) => a - b);
+  const idx = Math.min(Math.max(Math.ceil(s.length * q) - 1, 0), s.length - 1);
+  return s[idx];
+}
+
 function benchWorkload(w, runs, dumpDir) {
   const { entities, ticks } = w;
   const rows = entities * ticks;
   const { tickTables, liveRows, makeSliceTable } =
     w.kind === "panel"
       ? buildPanelData(entities, ticks)
-      : buildOptionData(entities, ticks);
+      : w.kind === "lob"
+        ? buildLobData(entities, ticks)
+        : w.kind === "mixed"
+          ? buildMixedData(entities, ticks)
+          : buildOptionData(entities, ticks);
 
   const plan = compile(w.script);
   const outputs = plan.outputSchema.fields.length - 2;
@@ -418,19 +765,21 @@ function benchWorkload(w, runs, dumpDir) {
   const dumpFile = (mode) =>
     dumpDir ? path.join(dumpDir, `${w.name}_${mode}.bin`) : null;
 
-  // 1. StreamEngine.step (tick-by-tick)
-  const runStream = () => {
-    const eng = StreamEngine.build(plan);
-    const outs = tickTables.map((t) => eng.step(t));
-    eng.free();
-    return outs;
-  };
-  let streamOuts = runStream(); // warmup
+  // 1. StreamEngine.step (tick-by-tick; build/free excluded to match LiveEngine)
+  const commitTicks = Math.min(32, Math.max(1, Math.floor(ticks / 2)));
+  let streamOuts = [];
+  {
+    const warmEng = StreamEngine.build(plan);
+    streamOuts = tickTables.map((t) => warmEng.step(t));
+    warmEng.free();
+  }
   const streamTimes = [];
   for (let r = 0; r < runs; r++) {
+    const eng = StreamEngine.build(plan);
     const t0 = performance.now();
-    streamOuts = runStream();
+    streamOuts = tickTables.map((t) => eng.step(t));
     streamTimes.push(performance.now() - t0);
+    eng.free();
   }
   const sMed = median(streamTimes);
   results.push({
@@ -444,11 +793,13 @@ function benchWorkload(w, runs, dumpDir) {
     rows_per_sec: Math.round(rows / (sMed / 1000.0)),
     us_per_op: round((sMed * 1000.0) / ticks, 2),
     sha256: hashTables(streamOuts, dumpFile("stream_step")),
+    tail_sha256: hashTables(streamOuts.slice(ticks - commitTicks), null),
   });
 
-  // 2. LiveEngine.put (single-entity preview after warmup)
+  // 2. LiveEngine.put (pre-built 1-row Arrow Table after full warmup)
   const warmupTable = makeSliceTable(0, ticks - 1);
   const finalRows = liveRows[ticks - 1];
+  const finalObjs = finalRows.map((row) => tableToRowObj(row));
   {
     const warmEng = LiveEngine.build(plan);
     warmEng.step(warmupTable);
@@ -466,6 +817,17 @@ function benchWorkload(w, runs, dumpDir) {
     eng.free();
   }
   const pMed = median(putTimes);
+  const putCallUs = [];
+  for (let r = 0; r < runs; r++) {
+    const latEng = LiveEngine.build(plan);
+    latEng.step(warmupTable);
+    for (const row of finalRows) {
+      const tc = performance.now();
+      latEng.put(row);
+      putCallUs.push((performance.now() - tc) * 1000.0);
+    }
+    latEng.free();
+  }
   results.push({
     workload: w.name,
     mode: "live_put",
@@ -476,11 +838,56 @@ function benchWorkload(w, runs, dumpDir) {
     median_ms: round(pMed, 3),
     rows_per_sec: Math.round(entities / (pMed / 1000.0)),
     us_per_op: round((pMed * 1000.0) / entities, 2),
+    p50_us: round(percentile(putCallUs, 0.5), 1),
+    p99_us: round(percentile(putCallUs, 0.99), 1),
     sha256: hashTables(putOuts, dumpFile("live_put")),
   });
 
-  // 3. LiveEngine.commit (last 8 ticks put + commit after warmup)
-  const commitTicks = Math.min(8, ticks);
+  // 2b. LiveEngine.put_obj (JS plain object -> includes object->Arrow conversion + IPC)
+  {
+    const warmEng = LiveEngine.build(plan);
+    warmEng.step(warmupTable);
+    finalObjs.forEach((obj) => warmEng.put(obj));
+    warmEng.free();
+  }
+  let putObjOuts = [];
+  const putObjTimes = [];
+  for (let r = 0; r < runs; r++) {
+    const eng = LiveEngine.build(plan);
+    eng.step(warmupTable);
+    const t0 = performance.now();
+    putObjOuts = finalObjs.map((obj) => eng.put(obj));
+    putObjTimes.push(performance.now() - t0);
+    eng.free();
+  }
+  const poMed = median(putObjTimes);
+  const putObjCallUs = [];
+  for (let r = 0; r < runs; r++) {
+    const latEng = LiveEngine.build(plan);
+    latEng.step(warmupTable);
+    for (const obj of finalObjs) {
+      const tc = performance.now();
+      latEng.put(obj);
+      putObjCallUs.push((performance.now() - tc) * 1000.0);
+    }
+    latEng.free();
+  }
+  results.push({
+    workload: w.name,
+    mode: "live_put_obj",
+    entities,
+    ticks: 1,
+    rows: entities,
+    outputs,
+    median_ms: round(poMed, 3),
+    rows_per_sec: Math.round(entities / (poMed / 1000.0)),
+    us_per_op: round((poMed * 1000.0) / entities, 2),
+    p50_us: round(percentile(putObjCallUs, 0.5), 1),
+    p99_us: round(percentile(putObjCallUs, 0.99), 1),
+    sha256: hashTables(putObjOuts, dumpFile("live_put_obj")),
+  });
+
+  // 3. LiveEngine cycle (N puts + commit) and isolated commit_only latency
   const prefixTable =
     ticks > commitTicks ? makeSliceTable(0, ticks - commitTicks) : null;
   const suffixRows = liveRows.slice(ticks - commitTicks);
@@ -494,7 +901,7 @@ function benchWorkload(w, runs, dumpDir) {
     warmEng.free();
   }
   let commitOuts = [];
-  const commitTimes = [];
+  const cycleTimes = [];
   for (let r = 0; r < runs; r++) {
     const eng = LiveEngine.build(plan);
     if (prefixTable) eng.step(prefixTable);
@@ -504,14 +911,15 @@ function benchWorkload(w, runs, dumpDir) {
       for (const row of tRows) eng.put(row);
       commitOuts.push(eng.commit());
     }
-    commitTimes.push(performance.now() - t0);
+    cycleTimes.push(performance.now() - t0);
     eng.free();
   }
-  const cMed = median(commitTimes);
+  const cMed = median(cycleTimes);
   const cRows = entities * commitTicks;
+  const cycleSha = hashTables(commitOuts, dumpFile("live_cycle"));
   results.push({
     workload: w.name,
-    mode: "live_commit",
+    mode: "live_cycle",
     entities,
     ticks: commitTicks,
     rows: cRows,
@@ -519,7 +927,41 @@ function benchWorkload(w, runs, dumpDir) {
     median_ms: round(cMed, 3),
     rows_per_sec: Math.round(cRows / (cMed / 1000.0)),
     us_per_op: round((cMed * 1000.0) / commitTicks, 2),
-    sha256: hashTables(commitOuts, dumpFile("live_commit")),
+    sha256: cycleSha,
+  });
+
+  // Isolated commit() latency aggregated across `runs` x `commitTicks`
+  const commitCallUs = [];
+  const commitOnlyTotalsMs = [];
+  for (let r = 0; r < runs; r++) {
+    const clatEng = LiveEngine.build(plan);
+    if (prefixTable) clatEng.step(prefixTable);
+    let runCommitUs = 0.0;
+    for (const tRows of suffixRows) {
+      for (const row of tRows) clatEng.put(row);
+      const tc = performance.now();
+      clatEng.commit();
+      const dtUs = (performance.now() - tc) * 1000.0;
+      commitCallUs.push(dtUs);
+      runCommitUs += dtUs;
+    }
+    commitOnlyTotalsMs.push(runCommitUs / 1000.0);
+    clatEng.free();
+  }
+  const coMed = median(commitOnlyTotalsMs);
+  results.push({
+    workload: w.name,
+    mode: "commit_only",
+    entities,
+    ticks: commitTicks,
+    rows: cRows,
+    outputs,
+    median_ms: round(coMed, 3),
+    rows_per_sec: Math.round(cRows / (coMed / 1000.0)),
+    us_per_op: round((coMed * 1000.0) / commitTicks, 2),
+    p50_us: round(percentile(commitCallUs, 0.5), 1),
+    p99_us: round(percentile(commitCallUs, 0.99), 1),
+    sha256: cycleSha,
   });
 
   plan.free();
@@ -533,6 +975,9 @@ async function main() {
   const runsIdx = args.indexOf("--runs");
   if (runsIdx !== -1 && args[runsIdx + 1]) {
     runs = Number.parseInt(args[runsIdx + 1], 10);
+  }
+  if (!Number.isInteger(runs) || runs <= 0) {
+    throw new RangeError("--runs must be a positive integer");
   }
   let dumpDir = null;
   const dumpIdx = args.indexOf("--dump-dir");

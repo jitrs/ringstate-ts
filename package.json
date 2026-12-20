@@ -3,6 +3,23 @@
   "version": "0.1.1",
   "description": "Unified streaming and live time-series and cross-sectional compute engine for TypeScript and WebAssembly",
   "license": "Apache-2.0",
+  "keywords": [
+    "anomaly-detection",
+    "batch-processing",
+    "dag",
+    "data-engineering",
+    "dataframe",
+    "dsl",
+    "feature-engineering",
+    "option-pricing",
+    "quantitative-finance",
+    "query-optimization",
+    "real-time",
+    "simd",
+    "stream-processing",
+    "streaming",
+    "time-series"
+  ],
   "homepage": "https://jitrs.github.io/ringstate-docs/",
   "repository": {
     "type": "git",

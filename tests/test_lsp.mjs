@@ -34,9 +34,9 @@ async function main() {
   const script =
     'key entity = "symbol"\n' +
     'key time = "timestamp"\n' +
-    'a = MAEN($close, 5).over("symbol")\n' +
-    "b = MEAN($close, 5)\n" +
-    'lead = LAG($close, -1).over("symbol")\n';
+    'export a = MAEN($close, 5).over("symbol")\n' +
+    "export b = MEAN($close, 5)\n" +
+    'export lead = LAG($close, -1).over("symbol")\n';
   const diags = analyzeScript(script);
   const codes = new Set(diags.map((d) => d.code));
   assert.ok(codes.has("E203") && codes.has("E202") && codes.has("E501"));
@@ -52,19 +52,19 @@ async function main() {
     "    symbol: String\n" +
     "    close: Float64\n" +
     "}\n" +
-    "x = $cl";
+    "export x = $cl";
   const colItems = complete(colScript, Buffer.byteLength(colScript, "utf8"));
   assert.deepEqual(
     colItems.map((it) => it.label),
     ["$close"],
   );
 
-  const methodItems = complete("x = $close.rolling_m", 20);
+  const methodItems = complete("export x = $close.rolling_m", 27);
   assert.ok(methodItems.some((it) => it.label === "rolling_mean"));
 
   // 4. Hover & Signature Help
-  const sOpt = "p = OPT_PRICE(true, $s, $k, $t, $r, $q, $v)";
-  const h = hover(sOpt, 6);
+  const sOpt = "export p = OPT_PRICE(true, $s, $k, $t, $r, $q, $v)";
+  const h = hover(sOpt, 13);
   assert.ok(h && h.contentsMarkdown.includes("OPT_PRICE"));
   const sig = signatureHelp(sOpt, sOpt.indexOf("$t"));
   assert.ok(sig && sig.label.startsWith("OPT_PRICE("));
@@ -89,7 +89,7 @@ async function main() {
           uri: "file:///test.txt",
           languageId: "plaintext",
           version: 1,
-          text: 'a = MAEN($close, 5).over("symbol")\n',
+          text: 'export a = MAEN($close, 5).over("symbol")\n',
         },
       },
     }),
@@ -99,7 +99,7 @@ async function main() {
       method: "textDocument/hover",
       params: {
         textDocument: { uri: "file:///test.txt" },
-        position: { line: 0, character: 21 },
+        position: { line: 0, character: 28 },
       },
     }),
     frame({ jsonrpc: "2.0", id: 3, method: "shutdown", params: null }),
@@ -150,10 +150,12 @@ async function main() {
       "}\n" +
       'key entity = "symbol"\n' +
       'key time = "timestamp"\n' +
-      'ma2 = MEAN($close, 2).over("symbol")\n';
+      'export ma2 = MEAN($close, 2).over("symbol")\n';
     assert.deepEqual(analyzeScript(validScript), []);
 
-    const badDiags = analyzeScript(validScript + "bad = $missing_col + 1.0\n");
+    const badDiags = analyzeScript(
+      validScript + "export bad = $missing_col + 1.0\n",
+    );
     assert.ok(badDiags.some((d) => d.code === "E301"));
 
     const compScript =
@@ -164,7 +166,7 @@ async function main() {
       "}\n" +
       'key entity = "symbol"\n' +
       'key time = "timestamp"\n' +
-      "x = $sc";
+      "export x = $sc";
     const items = complete(compScript, Buffer.byteLength(compScript, "utf8"));
     assert.deepEqual(
       items.map((it) => it.label),
@@ -205,7 +207,7 @@ async function main() {
             uri: "file:///utf8.txt",
             languageId: "plaintext",
             version: 1,
-            text: '# 中文\r\na = MAEN($close, 5).over("symbol")\r\n',
+            text: '# 中文\r\nexport a = MAEN($close, 5).over("symbol")\r\n',
           },
         },
       }),
@@ -215,7 +217,7 @@ async function main() {
         method: "textDocument/signatureHelp",
         params: {
           textDocument: { uri: "file:///utf8.txt" },
-          position: { line: 1, character: 12 },
+          position: { line: 1, character: 19 },
         },
       }),
       frame({ jsonrpc: "2.0", id: 12, method: "shutdown", params: null }),
@@ -239,7 +241,7 @@ async function main() {
     const e203 = diagNotif2.params.diagnostics.find((d) => d.code === "E203");
     assert.ok(e203, "expected E203 diagnostic on CRLF UTF-8 script");
     assert.equal(e203.range.start.line, 1);
-    assert.equal(e203.range.start.character, 4);
+    assert.equal(e203.range.start.character, 11);
 
     // Programmatic UTF-8 signature help
     const utf8SigScript = "x = 中MEAN($close, ";

@@ -19,11 +19,11 @@
 
 RingState 保持输入与输出行数一致，不改变行数的分组计算通过 `.over(...)` 完成，汇总、关联与过滤留给上游系统。
 
-| 引擎 | 适用场景 | 前视算子 | 运行环境 |
-| --- | --- | --- | --- |
-| `BatchEngine` | 历史面板回测、离线特征重算 | 支持 | 原生 Python，Linux / Windows `x86_64` |
-| `StreamEngine` | 按时间戳对齐的逐截面增量流 | 编译期禁止 | 原生 Python、浏览器、Node.js 与 Bun WASM |
-| `LiveEngine` | 周期内单实体高频覆写与实时预览，按批提交截面 | 编译期禁止 | 原生 Python、浏览器、Node.js 与 Bun WASM |
+| 引擎           | 适用场景                                     | 前视算子   | 运行环境                                 |
+| -------------- | -------------------------------------------- | ---------- | ---------------------------------------- |
+| `BatchEngine`  | 历史面板回测、离线特征重算                   | 支持       | 原生 Python，Linux / Windows `x86_64`    |
+| `StreamEngine` | 按时间戳对齐的逐截面增量流                   | 编译期禁止 | 原生 Python、浏览器、Node.js 与 Bun WASM |
+| `LiveEngine`   | 周期内单实体高频覆写与实时预览，按批提交截面 | 编译期禁止 | 原生 Python、浏览器、Node.js 与 Bun WASM |
 
 单线程实测口径下，`StreamEngine` 单截面可达数十微秒级，`LiveEngine.put()` 较全截面流计算再快 **2–30×**，WebAssembly 复杂回归流式吞吐仍超过 120 万行/秒。完整实测数据见 [性能基准](https://jitrs.github.io/ringstate-docs/zh-cn/internals/benchmarks/)。
 
@@ -50,8 +50,8 @@ key entity = "symbol"
 key time = "timestamp"
 
 let ret1 = PCT_CHANGE($close, 1).over("symbol")
-mom_2 = MEAN(ret1, 2).over("symbol")
-cs_rank = RANK(mom_2).over("timestamp")
+export mom_2 = MEAN(ret1, 2).over("symbol")
+export cs_rank = RANK(mom_2).over("timestamp")
 """
 
 plan = rs.compile(script)
@@ -99,8 +99,8 @@ key entity = "symbol"
 key time = "timestamp"
 
 let ret1 = PCT_CHANGE($close, 1).over("symbol")
-mom_2 = MEAN(ret1, 2).over("symbol")
-cs_rank = RANK(mom_2).over("timestamp")
+export mom_2 = MEAN(ret1, 2).over("symbol")
+export cs_rank = RANK(mom_2).over("timestamp")
 `;
 
 const plan = compile(script);

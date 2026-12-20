@@ -19,11 +19,11 @@ A unified batch-and-streaming compute engine for time-series and cross-sectional
 
 RingState preserves row counts from input to output. Row-preserving grouped calculations use `.over(...)`; row-changing aggregations, joins, and filtering stay in upstream systems.
 
-| Engine | Best For | Lookahead Ops | Runtimes |
-| --- | --- | --- | --- |
-| `BatchEngine` | Historical panel backtests and offline recomputation | Supported | Native Python (Linux / Windows `x86_64`) |
-| `StreamEngine` | Timestamp-aligned incremental cross-section streaming | Rejected at compile time | Native Python, Browser, Node.js, Bun (WASM) |
-| `LiveEngine` | Intra-cycle single-entity revisions, live previews, and batch commits | Rejected at compile time | Native Python, Browser, Node.js, Bun (WASM) |
+| Engine         | Best For                                                              | Lookahead Ops            | Runtimes                                    |
+| -------------- | --------------------------------------------------------------------- | ------------------------ | ------------------------------------------- |
+| `BatchEngine`  | Historical panel backtests and offline recomputation                  | Supported                | Native Python (Linux / Windows `x86_64`)    |
+| `StreamEngine` | Timestamp-aligned incremental cross-section streaming                 | Rejected at compile time | Native Python, Browser, Node.js, Bun (WASM) |
+| `LiveEngine`   | Intra-cycle single-entity revisions, live previews, and batch commits | Rejected at compile time | Native Python, Browser, Node.js, Bun (WASM) |
 
 In single-thread benchmarks, `StreamEngine` reaches tens of microseconds per cross-section, `LiveEngine.put()` runs **2–30×** faster than full-cross-section streaming, and TypeScript/WASM sustains over 1.2 million rows/s on rolling regression workloads. See [Benchmarks](https://jitrs.github.io/ringstate-docs/internals/benchmarks/) for full results.
 
@@ -50,8 +50,8 @@ key entity = "symbol"
 key time = "timestamp"
 
 let ret1 = PCT_CHANGE($close, 1).over("symbol")
-mom_2 = MEAN(ret1, 2).over("symbol")
-cs_rank = RANK(mom_2).over("timestamp")
+export mom_2 = MEAN(ret1, 2).over("symbol")
+export cs_rank = RANK(mom_2).over("timestamp")
 """
 
 plan = rs.compile(script)
@@ -99,8 +99,8 @@ key entity = "symbol"
 key time = "timestamp"
 
 let ret1 = PCT_CHANGE($close, 1).over("symbol")
-mom_2 = MEAN(ret1, 2).over("symbol")
-cs_rank = RANK(mom_2).over("timestamp")
+export mom_2 = MEAN(ret1, 2).over("symbol")
+export cs_rank = RANK(mom_2).over("timestamp")
 `;
 
 const plan = compile(script);

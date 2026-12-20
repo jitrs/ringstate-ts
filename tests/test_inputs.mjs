@@ -32,8 +32,8 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-ma2 = MEAN($close, 2).over("symbol")
-cs_rank = RANK(ma2).over("timestamp")
+export ma2 = MEAN($close, 2).over("symbol")
+export cs_rank = RANK(ma2).over("timestamp")
 `;
 
 function colValues(table, name) {
@@ -341,7 +341,7 @@ schema {
 }
 key entity = "symbol"
 key time = "ts"
-ma2 = MEAN($close, 2).over("symbol")
+export ma2 = MEAN($close, 2).over("symbol")
 `;
     const l = live(tsScript);
     const d1 = new Date("2025-01-01T00:00:00.000Z");
@@ -363,7 +363,7 @@ ma2 = MEAN($close, 2).over("symbol")
 }
 key entity = "symbol"
 key time = "dt"
-ma2 = MEAN($close, 2).over("symbol")`,
+export ma2 = MEAN($close, 2).over("symbol")`,
     );
     const dtOut = dateEng.step({
       dt: [
@@ -385,7 +385,7 @@ schema {
 }
 key entity = "symbol"
 key time = "ts"
-ma2 = MEAN($close, 2).over("symbol")
+export ma2 = MEAN($close, 2).over("symbol")
 `;
     const tsMsEng = stream(tsMsScript);
     const msOut = tsMsEng.step(
@@ -421,8 +421,8 @@ schema {
 }
 key entity = "symbol"
 key time = "ts"
-ts_out = $ts
-ma2 = MEAN($close, 2).over("symbol")
+export ts_out = $ts
+export ma2 = MEAN($close, 2).over("symbol")
 `);
       const mixedOut = mixedEng.step({
         ts: [tNeg, -1000, t0, t1Ms],
@@ -464,8 +464,8 @@ schema {
 }
 key entity = "symbol"
 key time = "ts"
-ts_out = $ts
-ma2 = MEAN($close, 2).over("symbol")
+export ts_out = $ts
+export ma2 = MEAN($close, 2).over("symbol")
 `;
     const utcStream = stream(utcScript);
     const utcOut = utcStream.step({
@@ -508,21 +508,21 @@ schema {
 }
 key entity = "sym"
 key time = "ts"
-ob = pl.col("b")
-oi8 = pl.col("i8")
-oi32 = pl.col("i32")
-ou64 = pl.col("u64")
-of32 = pl.col("f32")
-of64 = pl.col("f64")
-onan = pl.col("f_nan")
-onz = pl.col("f_nz")
-onull = pl.col("f_null")
-od = pl.col("d")
-ot = pl.col("t")
-odt = pl.col("dt_us")
-odu = pl.col("du_ms")
-ocat = pl.col("cat")
-os = pl.col("s")
+export ob = pl.col("b")
+export oi8 = pl.col("i8")
+export oi32 = pl.col("i32")
+export ou64 = pl.col("u64")
+export of32 = pl.col("f32")
+export of64 = pl.col("f64")
+export onan = pl.col("f_nan")
+export onz = pl.col("f_nz")
+export onull = pl.col("f_null")
+export od = pl.col("d")
+export ot = pl.col("t")
+export odt = pl.col("dt_us")
+export odu = pl.col("du_ms")
+export ocat = pl.col("cat")
+export os = pl.col("s")
 `;
     const rowObj = {
       sym: "AAPL",
@@ -575,16 +575,16 @@ os = pl.col("s")
 schema { symbol: String, timestamp: Int64, close: Float64, qty: Int32, flag: Bool }
 key entity = "symbol"
 key time = "timestamp"
-o = pl.col("close") + pl.col("qty").cast(pl.Float64)
-f = pl.col("flag")
+export o = pl.col("close") + pl.col("qty").cast(pl.Float64)
+export f = pl.col("flag")
 `;
     const fallbackScript = `
 schema { symbol: String, timestamp: Int64, close: Float64, qty: Int32, flag: Bool, px: Decimal(18, 4) }
 key entity = "symbol"
 key time = "timestamp"
-o = pl.col("close") + pl.col("qty").cast(pl.Float64)
-f = pl.col("flag")
-p = pl.col("px")
+export o = pl.col("close") + pl.col("qty").cast(pl.Float64)
+export f = pl.col("flag")
+export p = pl.col("px")
 `;
     const baseRow = {
       symbol: "A",
@@ -623,8 +623,8 @@ p = pl.col("px")
 schema { sym: String, ts: Int64, d: Date, dt_ns: Datetime("ns") }
 key entity = "sym"
 key time = "ts"
-od = pl.col("d")
-ons = pl.col("dt_ns")
+export od = pl.col("d")
+export ons = pl.col("dt_ns")
 `;
     const structTbl = new Table({
       sym: vectorFromArray(["A", "B"], new Utf8()),
@@ -658,7 +658,7 @@ ons = pl.col("dt_ns")
 schema { sym: String, ts: Int64, toString: Float64 }
 key entity = "sym"
 key time = "ts"
-o = pl.col("toString")
+export o = pl.col("toString")
 `;
     const protoEng = live(protoScript);
     assert.throws(
@@ -674,10 +674,10 @@ o = pl.col("toString")
 schema { sym: String, ts: Int64, d: Date, i8: Int8, t: Time, px: Decimal(10, 2) }
 key entity = "sym"
 key time = "ts"
-od = pl.col("d")
-oi8 = pl.col("i8")
-ot = pl.col("t")
-opx = pl.col("px")
+export od = pl.col("d")
+export oi8 = pl.col("i8")
+export ot = pl.col("t")
+export opx = pl.col("px")
 `;
     const dpEng = live(dateParityScript);
     const dpOut = dpEng.put({
@@ -734,8 +734,8 @@ opx = pl.col("px")
 schema { sym: String, ts: Int64, s: String, x: Float64 }
 key entity = "sym"
 key time = "ts"
-os = $s
-__proto__ = $x
+export os = $s
+export __proto__ = $x
 `;
     const bpEng = live(bomProtoScript);
     const bpOut = bpEng.put({ sym: "A", ts: 1n, s: "\uFEFFABC", x: 42.5 });

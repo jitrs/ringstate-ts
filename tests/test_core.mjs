@@ -28,8 +28,8 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-ma2 = MEAN($close, 2).over("symbol")
-cs_rank = RANK(ma2).over("timestamp")
+export ma2 = MEAN($close, 2).over("symbol")
+export cs_rank = RANK(ma2).over("timestamp")
 `;
 
 const DOMAIN_SCRIPT = `
@@ -45,15 +45,15 @@ key time = "timestamp"
 
 const W = 4
 let ret1 = PCT_CHANGE($close, 1).over("symbol")
-ma_w = MEAN($close, W).over("symbol")
-std_w = STD($close, W).over("symbol")
-ema_w = EMA($close, W).over("symbol")
-beta_hl = BETA($high, $low, W).over("symbol")
-r2_hl = RSQUARE_XY($high, $low, W).over("symbol")
-cs_mean = MEAN(ma_w).over("timestamp")
-cs_rank = RANK(ma_w).over("timestamp")
+export ma_w = MEAN($close, W).over("symbol")
+export std_w = STD($close, W).over("symbol")
+export ema_w = EMA($close, W).over("symbol")
+export beta_hl = BETA($high, $low, W).over("symbol")
+export r2_hl = RSQUARE_XY($high, $low, W).over("symbol")
+export cs_mean = MEAN(ma_w).over("timestamp")
+export cs_rank = RANK(ma_w).over("timestamp")
 for k in [2, 3] {
-    lag_{k} = LAG($close, k).over("symbol")
+    export lag_{k} = LAG($close, k).over("symbol")
 }
 `;
 
@@ -72,9 +72,9 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-price = OPT_PRICE($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-delta = OPT_DELTA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-gamma = OPT_GAMMA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export price = OPT_PRICE($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export delta = OPT_DELTA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export gamma = OPT_GAMMA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
 `;
 
 const SAMPLE_ROWS = [
@@ -407,34 +407,34 @@ async function main() {
     assert.throws(
       () =>
         compile(
-          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nx = MEAN($close, 3)`,
+          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport x = MEAN($close, 3)`,
         ),
       (err) => err instanceof RingStateError && err.message.includes("E202"),
     );
 
     const badSchemaScript =
       "schema {\n    timestamp: Int64\n    symbol: String\n    items: List(Float64)\n}\n" +
-      'key entity = "symbol"\nkey time = "timestamp"\nx = $items\n';
+      'key entity = "symbol"\nkey time = "timestamp"\nexport x = $items\n';
     assert.throws(
       () => compile(badSchemaScript),
       (err) => err instanceof RingStateError && err.message.includes("E204"),
     );
 
     assert.throws(
-      () => compile(`${baseSchema}x = MEAN($close, 2).over("symbol")`),
+      () => compile(`${baseSchema}export x = MEAN($close, 2).over("symbol")`),
       (err) => err instanceof RingStateError && err.message.includes("E205"),
     );
 
     assert.throws(
       () =>
         compile(
-          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nx = unknown_var + 1.0`,
+          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport x = unknown_var + 1.0`,
         ),
       (err) => err instanceof RingStateError && err.message.includes("E301"),
     );
 
     const offlinePlan = compile(
-      `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nlead = LAG($close, -1).over("symbol")`,
+      `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport lead = LAG($close, -1).over("symbol")`,
     );
     assert.equal(offlinePlan.isStreaming, false);
     assert.throws(
@@ -461,8 +461,8 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-ma2 = MEAN($close, 2, min_samples=1).over("symbol")
-cs_rank = RANK(ma2).over("timestamp")
+export ma2 = MEAN($close, 2, min_samples=1).over("symbol")
+export cs_rank = RANK(ma2).over("timestamp")
 `;
     const plan = compile(inlineScript, { fastMath: false });
     assert.equal(plan.entityCol, "symbol");
@@ -492,7 +492,7 @@ cs_rank = RANK(ma2).over("timestamp")
     assertTablesBitEqual(sOut, lEng2.step(rows));
 
     const noSchemaScript =
-      'key entity = "symbol"\nkey time = "timestamp"\nx = $close + 1.0';
+      'key entity = "symbol"\nkey time = "timestamp"\nexport x = $close + 1.0';
     for (const fn of [
       compile,
       stream,
@@ -535,12 +535,12 @@ const WINDOWS: List[Int64]
 const SECTORS: List[String]
 
 for w in WINDOWS {
-    ma_{w} = MEAN($close, w).over("symbol") * ALPHA
+    export ma_{w} = MEAN($close, w).over("symbol") * ALPHA
 }
-in_pool = IS_IN($sector, SECTORS)
-net_fee = $fee + FEE_RATE
-after_cutoff = $trade_date >= CUTOFF
-selected = if(USE_EMA, EMA($close, W).over("symbol"), MEAN($close, W).over("symbol"))
+export in_pool = IS_IN($sector, SECTORS)
+export net_fee = $fee + FEE_RATE
+export after_cutoff = $trade_date >= CUTOFF
+export selected = if(USE_EMA, EMA($close, W).over("symbol"), MEAN($close, W).over("symbol"))
 `;
     const consts = {
       W: 2,
@@ -605,9 +605,9 @@ key entity = "symbol"
 key time = "timestamp"
 const Z: Float64
 const ZS: List[Float64]
-z_out = Z
+export z_out = Z
 for x in ZS {
-    arr_out = x
+    export arr_out = x
 }
 `;
     const nzEng = stream(negZeroScript, {

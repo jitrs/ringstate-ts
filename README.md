@@ -200,7 +200,7 @@ Covers **Quantitative Finance** (Alpha101/158/191/360, LOB, Option Chains), **Ri
 | **Getting Started** | [Quick Start](https://jitrs.github.io/ringstate-docs/examples/quickstart/) · [Data Inputs](https://jitrs.github.io/ringstate-docs/examples/inputs/) · [Industry Presets](https://jitrs.github.io/ringstate-docs/examples/presets/) · [AI Guide](https://jitrs.github.io/ringstate-docs/how-to/) |
 | **DSL & LSP** | [Syntax & Explicit `.over()`](https://jitrs.github.io/ringstate-docs/dsl/syntax/) · [Language Server (LSP)](https://jitrs.github.io/ringstate-docs/dsl/lsp/) · [Operators](https://jitrs.github.io/ringstate-docs/dsl/operators/) · [Types & Diagnostics](https://jitrs.github.io/ringstate-docs/dsl/types-and-errors/) |
 | **SDK API** | [Python API (`ringstate-py`)](https://jitrs.github.io/ringstate-docs/api/python/) · [TypeScript / WASM API (`ringstate-ts`)](https://jitrs.github.io/ringstate-docs/api/typescript/) |
-| **Internals** | [Architecture & Engine](https://jitrs.github.io/ringstate-docs/internals/architecture/) · [Benchmarks](https://jitrs.github.io/ringstate-docs/internals/benchmarks/) |
+| **Internals** | [Architecture & Engine](https://jitrs.github.io/ringstate-docs/internals/architecture/) · [Benchmarks](https://jitrs.github.io/ringstate-docs/internals/benchmarks/) · [C-MAPSS Parity & Performance](https://jitrs.github.io/ringstate-docs/internals/cmapss-parity/) |
 
 ## License
 

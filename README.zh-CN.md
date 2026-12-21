@@ -200,7 +200,7 @@ plan.free();
 | **快速上手** | [快速上手](https://jitrs.github.io/ringstate-docs/zh-cn/examples/quickstart/) · [数据接入与输入格式](https://jitrs.github.io/ringstate-docs/zh-cn/examples/inputs/) · [行业预置脚本](https://jitrs.github.io/ringstate-docs/zh-cn/examples/presets/) · [AI 编写指南](https://jitrs.github.io/ringstate-docs/zh-cn/how-to/) |
 | **DSL 与 LSP** | [语法与显式 `.over()`](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/syntax/) · [内置语言服务（LSP）](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/lsp/) · [全量算子参考](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/operators/) · [类型系统与诊断码](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/types-and-errors/) |
 | **SDK API** | [Python API (`ringstate-py`)](https://jitrs.github.io/ringstate-docs/zh-cn/api/python/) · [TypeScript / WASM API (`ringstate-ts`)](https://jitrs.github.io/ringstate-docs/zh-cn/api/typescript/) |
-| **原理与基准** | [编译架构与执行引擎](https://jitrs.github.io/ringstate-docs/zh-cn/internals/architecture/) · [性能基准](https://jitrs.github.io/ringstate-docs/zh-cn/internals/benchmarks/) |
+| **原理与基准** | [编译架构与执行引擎](https://jitrs.github.io/ringstate-docs/zh-cn/internals/architecture/) · [性能基准](https://jitrs.github.io/ringstate-docs/zh-cn/internals/benchmarks/) · [C-MAPSS 一致性与性能](https://jitrs.github.io/ringstate-docs/zh-cn/internals/cmapss-parity/) |
 
 ## 许可协议
 

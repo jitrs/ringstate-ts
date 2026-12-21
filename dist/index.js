@@ -513,14 +513,10 @@ export class Plan extends MetadataBase {
     }
     /** Formally verify this compiled plan using the embedded Lean 4 kernel. */
     verifyLean() {
-        const raw = wrapError(() => this._inner.verifyLean());
+        const raw = this._inner.verifyLean();
         return {
-            typeChecked: raw.typeChecked,
-            isCausal: raw.isCausal,
-            checkedDecls: raw.checkedDecls,
-            verifiedOutputs: [...raw.verifiedOutputs],
-            nonCausalNodes: [...raw.nonCausalNodes],
-            kernelVersion: raw.kernelVersion,
+            passed: raw.passed,
+            issues: [...raw.issues],
         };
     }
 }

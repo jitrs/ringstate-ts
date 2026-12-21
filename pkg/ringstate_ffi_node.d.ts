@@ -17,12 +17,8 @@ export declare class FfiErrorException extends Error {
     constructor(value: FfiError);
 }
 export interface FfiLeanVerification {
-    readonly typeChecked: boolean;
-    readonly isCausal: boolean;
-    readonly checkedDecls: number;
-    readonly verifiedOutputs: Array<string>;
-    readonly nonCausalNodes: Array<string>;
-    readonly kernelVersion: string;
+    readonly passed: boolean;
+    readonly issues: Array<string>;
 }
 export interface LspCompletionItem {
     readonly label: string;

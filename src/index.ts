@@ -96,12 +96,8 @@ export interface CompileOptions {
 }
 
 export interface LeanVerification {
-  readonly typeChecked: boolean;
-  readonly isCausal: boolean;
-  readonly checkedDecls: number;
-  readonly verifiedOutputs: string[];
-  readonly nonCausalNodes: string[];
-  readonly kernelVersion: string;
+  readonly passed: boolean;
+  readonly issues: string[];
 }
 
 export class RingStateError extends Error {
@@ -743,14 +739,10 @@ export class Plan extends MetadataBase<FfiPlan> {
 
   /** Formally verify this compiled plan using the embedded Lean 4 kernel. */
   verifyLean(): LeanVerification {
-    const raw = wrapError(() => this._inner.verifyLean());
+    const raw = this._inner.verifyLean();
     return {
-      typeChecked: raw.typeChecked,
-      isCausal: raw.isCausal,
-      checkedDecls: raw.checkedDecls,
-      verifiedOutputs: [...raw.verifiedOutputs],
-      nonCausalNodes: [...raw.nonCausalNodes],
-      kernelVersion: raw.kernelVersion,
+      passed: raw.passed,
+      issues: [...raw.issues],
     };
   }
 }

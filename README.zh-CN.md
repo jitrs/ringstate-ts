@@ -12,8 +12,8 @@
 ## 核心特性
 
 - **一份脚本，三种模式一致**：同一份静态编译产物 `Plan` 直接复用于 `BatchEngine`、`StreamEngine` 与 `LiveEngine`，代数、滚动、回归与截面算子在批流与跨语言间逐位一致，期权超越函数 `exp`/`ln` 跨架构差异不大于 `1.4e-14`。
-- **静态编译与固定容量状态**：编译期完成 Schema 校验、全局公共子表达式消除与前视依赖拦截；流式与实时引擎以固定容量状态环维持每个截面 `O(1)` 增量更新，不在内部创建全局线程池。
-- **开箱即用的算子与预置**：内置 167 个算子与 9 个行业的 33 套预置脚本，覆盖滚动统计、在线回归、截面排序、期权定价与自定义窗口帧；Python 与 TypeScript SDK 均内置语言服务 LSP。
+- **静态编译、固定容量状态与 Lean 4 形式化验证**：编译期完成 Schema 校验、全局公共子表达式消除与 `OfflineOnly` 前视判定，并在编译前、编译后与优化后全链路支持自动化 Lean 4 形式化验证（`plan.verify_lean()` / `plan.verifyLean()`）；流式与实时引擎以固定容量状态环维持多数基础滚动统计每实体每算子 `O(1)` 增量更新，不在内部创建全局线程池。
+- **开箱即用的算子、预置与内置 LSP**：内置 167 个算子与 9 个行业的 33 套预置脚本，覆盖滚动统计、在线回归、截面排序、期权定价与自定义窗口帧；Python 与 TypeScript SDK 均内置纯 Rust [语言服务（LSP）](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/lsp/)与 `ringstate-lsp` 命令行工具。
 
 ## 三种执行模式
 
@@ -22,10 +22,10 @@ RingState 保持输入与输出行数一致，不改变行数的分组计算通�
 | 引擎           | 适用场景                                     | 前视算子   | 运行环境                                 |
 | -------------- | -------------------------------------------- | ---------- | ---------------------------------------- |
 | `BatchEngine`  | 历史面板回测、离线特征重算                   | 支持       | 原生 Python，Linux / Windows `x86_64`    |
-| `StreamEngine` | 按时间戳对齐的逐截面增量流                   | 编译期禁止 | 原生 Python、浏览器、Node.js 与 Bun WASM |
-| `LiveEngine`   | 周期内单实体高频覆写与实时预览，按批提交截面 | 编译期禁止 | 原生 Python、浏览器、Node.js 与 Bun WASM |
+| `StreamEngine` | 按时间戳对齐的逐截面增量流                   | `OfflineOnly` 拒绝准入 | 原生 Python、浏览器、Node.js 与 Bun WASM |
+| `LiveEngine`   | 周期内单实体高频覆写与实时预览，按批提交截面 | `OfflineOnly` 拒绝准入 | 原生 Python、浏览器、Node.js 与 Bun WASM |
 
-单线程实测口径下，`StreamEngine` 单截面可达数十微秒级，`LiveEngine.put()` 较全截面流计算再快 **2–30×**，WebAssembly 复杂回归流式吞吐仍超过 120 万行/秒。完整实测数据见 [性能基准](https://jitrs.github.io/ringstate-docs/zh-cn/internals/benchmarks/)。
+单线程实测口径下，`StreamEngine` 单截面可达数十微秒级，`LiveEngine.put()` 较全截面流计算再快 **10–49×**，WebAssembly 复杂回归流式吞吐仍超过 120 万行/秒。完整实测数据见 [性能基准](https://jitrs.github.io/ringstate-docs/zh-cn/internals/benchmarks/)。
 
 ## 快速开始
 
@@ -126,7 +126,7 @@ plan.free();
 
 - [应用场景与选型](https://jitrs.github.io/ringstate-docs/zh-cn/introduction/overview/) · [一致性与平台支持](https://jitrs.github.io/ringstate-docs/zh-cn/introduction/consistency-and-languages/)
 - [快速上手](https://jitrs.github.io/ringstate-docs/zh-cn/examples/quickstart/) · [数据接入与输入格式](https://jitrs.github.io/ringstate-docs/zh-cn/examples/inputs/) · [行业预置脚本](https://jitrs.github.io/ringstate-docs/zh-cn/examples/presets/)
-- [DSL 语法与显式 `.over()`](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/syntax/) · [全量算子参考](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/operators/) · [类型系统与诊断码](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/types-and-errors/)
+- [DSL 语法与显式 `.over()`](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/syntax/) · [内置语言服务（LSP）](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/lsp/) · [全量算子参考](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/operators/) · [类型系统与诊断码](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/types-and-errors/)
 - [Python API](https://jitrs.github.io/ringstate-docs/zh-cn/api/python/) · [TypeScript / WASM API](https://jitrs.github.io/ringstate-docs/zh-cn/api/typescript/)
 - [编译架构与执行引擎](https://jitrs.github.io/ringstate-docs/zh-cn/internals/architecture/) · [性能基准](https://jitrs.github.io/ringstate-docs/zh-cn/internals/benchmarks/)
 

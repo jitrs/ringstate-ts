@@ -17,12 +17,8 @@ export interface CompileOptions {
     readonly consts?: Readonly<Record<string, ConstInput>>;
 }
 export interface LeanVerification {
-    readonly typeChecked: boolean;
-    readonly isCausal: boolean;
-    readonly checkedDecls: number;
-    readonly verifiedOutputs: string[];
-    readonly nonCausalNodes: string[];
-    readonly kernelVersion: string;
+    readonly passed: boolean;
+    readonly issues: string[];
 }
 export declare class RingStateError extends Error {
     constructor(message: string);

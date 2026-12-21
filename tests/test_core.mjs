@@ -648,16 +648,9 @@ export rk = rank(ma).over("timestamp")
 `;
     const streamingPlan = compile(streamingScript, { consts: { W: 3 } });
     assert.strictEqual(streamingPlan.isStreaming, true);
-    const cert = streamingPlan.verifyLean();
-    assert.strictEqual(cert.typeChecked, true);
-    assert.strictEqual(cert.isCausal, true);
-    assert.ok(cert.checkedDecls > 0, "expected checkedDecls > 0");
-    assert.deepStrictEqual(cert.verifiedOutputs, ["ma", "rk"]);
-    assert.deepStrictEqual(cert.nonCausalNodes, []);
-    assert.ok(
-      cert.kernelVersion.includes("nanoda_lib"),
-      `unexpected kernelVersion: ${cert.kernelVersion}`,
-    );
+    const res = streamingPlan.verifyLean();
+    assert.strictEqual(res.passed, true);
+    assert.deepStrictEqual(res.issues, []);
     streamingPlan.free();
 
     const offlineScript = `
@@ -672,19 +665,9 @@ export fut = lag($close, -1).over("symbol")
 `;
     const offlinePlan = compile(offlineScript);
     assert.strictEqual(offlinePlan.isStreaming, false);
-    const offlineCert = offlinePlan.verifyLean();
-    assert.strictEqual(offlineCert.typeChecked, true);
-    assert.strictEqual(offlineCert.isCausal, false);
-    assert.ok(offlineCert.checkedDecls > 0, "expected checkedDecls > 0");
-    assert.deepStrictEqual(offlineCert.verifiedOutputs, ["fut"]);
-    assert.ok(
-      offlineCert.nonCausalNodes.length > 0,
-      "expected non-empty nonCausalNodes",
-    );
-    assert.ok(
-      offlineCert.kernelVersion.includes("nanoda_lib"),
-      `unexpected kernelVersion: ${offlineCert.kernelVersion}`,
-    );
+    const offlineRes = offlinePlan.verifyLean();
+    assert.strictEqual(offlineRes.passed, false);
+    assert.ok(offlineRes.issues.length > 0, "expected non-empty issues");
     offlinePlan.free();
   }
 

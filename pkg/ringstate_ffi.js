@@ -95,33 +95,19 @@ const FfiErrorCodec = {
     },
 };
 const FfiLeanVerificationCodec = {
-    size: (value) => (((((1 + 1) + 4) + wireArraySize(value.verifiedOutputs, (__boltffiValue0) => wireStringSize(__boltffiValue0))) + wireArraySize(value.nonCausalNodes, (__boltffiValue0) => wireStringSize(__boltffiValue0))) + wireStringSize(value.kernelVersion)),
+    size: (value) => (1 + wireArraySize(value.issues, (__boltffiValue0) => wireStringSize(__boltffiValue0))),
     encode: (writer, value) => {
-        writer.writeBool(value.typeChecked);
-        writer.writeBool(value.isCausal);
-        writer.writeU32(value.checkedDecls);
-        writer.writeArray(value.verifiedOutputs, (__boltffiValue0) => {
+        writer.writeBool(value.passed);
+        writer.writeArray(value.issues, (__boltffiValue0) => {
             writer.writeString(__boltffiValue0);
         });
-        writer.writeArray(value.nonCausalNodes, (__boltffiValue0) => {
-            writer.writeString(__boltffiValue0);
-        });
-        writer.writeString(value.kernelVersion);
     },
     decode: (reader) => {
-        const typeChecked = reader.readBool();
-        const isCausal = reader.readBool();
-        const checkedDecls = reader.readU32();
-        const verifiedOutputs = reader.readArray(() => reader.readString());
-        const nonCausalNodes = reader.readArray(() => reader.readString());
-        const kernelVersion = reader.readString();
+        const passed = reader.readBool();
+        const issues = reader.readArray(() => reader.readString());
         return {
-            typeChecked: typeChecked,
-            isCausal: isCausal,
-            checkedDecls: checkedDecls,
-            verifiedOutputs: verifiedOutputs,
-            nonCausalNodes: nonCausalNodes,
-            kernelVersion: kernelVersion,
+            passed: passed,
+            issues: issues,
         };
     },
 };
@@ -750,19 +736,7 @@ export class Plan extends BoltFFIHandle {
     }
     verifyLean() {
         this._assertNotDisposed();
-        const __boltffiReturnWriter = _module.allocWriter(8);
-        try {
-            const __boltffiError = _exports.boltffi_method_class_13ringstate_ffi4Plan11verify_lean(this._handle, __boltffiReturnWriter.ptr);
-            if (__boltffiError !== 0n) {
-                const __boltffiErrorReader = _module.takePackedBuffer(__boltffiError);
-                throw new FfiErrorException(FfiErrorCodec.decode(__boltffiErrorReader));
-            }
-            const __boltffiReader = _module.takePackedBuffer(_module.readerFromWriter(__boltffiReturnWriter).readU64());
-            return FfiLeanVerificationCodec.decode(__boltffiReader);
-        }
-        finally {
-            _module.freeWriter(__boltffiReturnWriter);
-        }
+        return _module.readPackedBuffer(_exports.boltffi_method_class_13ringstate_ffi4Plan11verify_lean(this._handle), (__boltffiReader) => FfiLeanVerificationCodec.decode(__boltffiReader));
     }
 }
 Plan._typeName = "Plan";

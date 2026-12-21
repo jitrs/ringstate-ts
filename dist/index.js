@@ -511,6 +511,18 @@ export class Plan extends MetadataBase {
     get isStreaming() {
         return this._inner.isStreaming();
     }
+    /** Formally verify this compiled plan using the embedded Lean 4 kernel. */
+    verifyLean() {
+        const raw = wrapError(() => this._inner.verifyLean());
+        return {
+            typeChecked: raw.typeChecked,
+            isCausal: raw.isCausal,
+            checkedDecls: raw.checkedDecls,
+            verifiedOutputs: [...raw.verifiedOutputs],
+            nonCausalNodes: [...raw.nonCausalNodes],
+            kernelVersion: raw.kernelVersion,
+        };
+    }
 }
 /** Compile a RingState script declaring schema { ... }, key entity, and key time. */
 export function compile(script, options) {

@@ -7,13 +7,13 @@ A unified batch-and-streaming compute engine for time-series and cross-sectional
 - **Documentation**: [English](https://jitrs.github.io/ringstate-docs/) · [简体中文](https://jitrs.github.io/ringstate-docs/zh-cn/)
 - **Python SDK**: [ringstate-py](https://github.com/jitrs/ringstate-py)
 - **TypeScript / WASM SDK**: [ringstate-ts](https://github.com/jitrs/ringstate-ts)
-- **Operator Catalog**: [151 Built-in Operators JSON](https://jitrs.github.io/ringstate-docs/operators.json)
+- **Operator Catalog**: [167 Built-in Operators JSON](https://jitrs.github.io/ringstate-docs/operators.json)
 
 ## Highlights
 
 - **One script, three consistent modes**: A single immutable `Plan` drives `BatchEngine`, `StreamEngine`, and `LiveEngine`. Algebraic, rolling, regression, and cross-sectional operators produce bit-exact results across modes and languages; option-pricing `exp`/`ln` transcendentals stay within `1.4e-14` between `x86_64` and `wasm32`.
 - **Static compilation and fixed-capacity state**: Schema checks, global common subexpression elimination, and lookahead rejection happen at compile time. Streaming and live engines use fixed-capacity ring buffers for `O(1)` per-cross-section updates with no internal global thread pool.
-- **Built-in operators, presets, and LSP**: Ships with 151 operators and 33 presets across 9 domains, covering rolling statistics, online regression, cross-sectional ranking, option pricing, and custom window frames. Both Python and TypeScript SDKs include a built-in language server (LSP).
+- **Built-in operators, presets, and LSP**: Ships with 167 operators and 33 presets across 9 domains, covering rolling statistics, online regression, cross-sectional ranking, option pricing, and custom window frames. Both Python and TypeScript SDKs include a built-in language server (LSP).
 
 ## Execution Modes
 
@@ -49,9 +49,9 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-let ret1 = PCT_CHANGE($close, 1).over("symbol")
-export mom_2 = MEAN(ret1, 2).over("symbol")
-export cs_rank = RANK(mom_2).over("timestamp")
+let ret1 = pct_change($close, 1).over("symbol")
+export mom_2 = rolling_mean(ret1, 2).over("symbol")
+export cs_rank = rank(mom_2).over("timestamp")
 """
 
 plan = rs.compile(script)
@@ -98,9 +98,9 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-let ret1 = PCT_CHANGE($close, 1).over("symbol")
-export mom_2 = MEAN(ret1, 2).over("symbol")
-export cs_rank = RANK(mom_2).over("timestamp")
+let ret1 = pct_change($close, 1).over("symbol")
+export mom_2 = rolling_mean(ret1, 2).over("symbol")
+export cs_rank = rank(mom_2).over("timestamp")
 `;
 
 const plan = compile(script);

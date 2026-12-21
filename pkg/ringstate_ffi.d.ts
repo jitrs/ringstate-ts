@@ -18,6 +18,14 @@ export declare class FfiErrorException extends Error {
     readonly value: FfiError;
     constructor(value: FfiError);
 }
+export interface FfiLeanVerification {
+    readonly typeChecked: boolean;
+    readonly isCausal: boolean;
+    readonly checkedDecls: number;
+    readonly verifiedOutputs: Array<string>;
+    readonly nonCausalNodes: Array<string>;
+    readonly kernelVersion: string;
+}
 export interface LspCompletionItem {
     readonly label: string;
     readonly kind: number;
@@ -161,6 +169,7 @@ export declare class Plan extends BoltFFIHandle {
     entityCol(): string;
     timeCol(): string;
     isStreaming(): boolean;
+    verifyLean(): FfiLeanVerification;
 }
 export declare class StreamEngine extends BoltFFIHandle {
     protected static _typeName: string;

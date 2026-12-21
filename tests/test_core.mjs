@@ -28,8 +28,8 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-export ma2 = MEAN($close, 2).over("symbol")
-export cs_rank = RANK(ma2).over("timestamp")
+export ma2 = rolling_mean($close, 2).over("symbol")
+export cs_rank = rank(ma2).over("timestamp")
 `;
 
 const DOMAIN_SCRIPT = `
@@ -44,16 +44,16 @@ key entity = "symbol"
 key time = "timestamp"
 
 const W = 4
-let ret1 = PCT_CHANGE($close, 1).over("symbol")
-export ma_w = MEAN($close, W).over("symbol")
-export std_w = STD($close, W).over("symbol")
-export ema_w = EMA($close, W).over("symbol")
-export beta_hl = BETA($high, $low, W).over("symbol")
-export r2_hl = RSQUARE_XY($high, $low, W).over("symbol")
-export cs_mean = MEAN(ma_w).over("timestamp")
-export cs_rank = RANK(ma_w).over("timestamp")
+let ret1 = pct_change($close, 1).over("symbol")
+export ma_w = rolling_mean($close, W).over("symbol")
+export std_w = rolling_std($close, W).over("symbol")
+export ema_w = ewm_mean($close, span=W).over("symbol")
+export beta_hl = rolling_beta($high, $low, W).over("symbol")
+export r2_hl = rolling_rsquare_xy($high, $low, W).over("symbol")
+export cs_mean = mean(ma_w).over("timestamp")
+export cs_rank = rank(ma_w).over("timestamp")
 for k in [2, 3] {
-    export lag_{k} = LAG($close, k).over("symbol")
+    export lag_{k} = lag($close, k).over("symbol")
 }
 `;
 
@@ -72,9 +72,9 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-export price = OPT_PRICE($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export delta = OPT_DELTA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export gamma = OPT_GAMMA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export price = opt_price($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export delta = opt_delta($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export gamma = opt_gamma($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
 `;
 
 const SAMPLE_ROWS = [
@@ -407,7 +407,7 @@ async function main() {
     assert.throws(
       () =>
         compile(
-          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport x = MEAN($close, 3)`,
+          `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport x = rolling_mean($close, 3)`,
         ),
       (err) => err instanceof RingStateError && err.message.includes("E202"),
     );
@@ -421,7 +421,10 @@ async function main() {
     );
 
     assert.throws(
-      () => compile(`${baseSchema}export x = MEAN($close, 2).over("symbol")`),
+      () =>
+        compile(
+          `${baseSchema}export x = rolling_mean($close, 2).over("symbol")`,
+        ),
       (err) => err instanceof RingStateError && err.message.includes("E205"),
     );
 
@@ -434,7 +437,7 @@ async function main() {
     );
 
     const offlinePlan = compile(
-      `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport lead = LAG($close, -1).over("symbol")`,
+      `${baseSchema}key entity = "symbol"\nkey time = "timestamp"\nexport lead = lag($close, -1).over("symbol")`,
     );
     assert.equal(offlinePlan.isStreaming, false);
     assert.throws(
@@ -461,8 +464,8 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-export ma2 = MEAN($close, 2, min_samples=1).over("symbol")
-export cs_rank = RANK(ma2).over("timestamp")
+export ma2 = rolling_mean($close, 2, min_samples=1).over("symbol")
+export cs_rank = rank(ma2).over("timestamp")
 `;
     const plan = compile(inlineScript, { fastMath: false });
     assert.equal(plan.entityCol, "symbol");
@@ -535,12 +538,12 @@ const WINDOWS: List[Int64]
 const SECTORS: List[String]
 
 for w in WINDOWS {
-    export ma_{w} = MEAN($close, w).over("symbol") * ALPHA
+    export ma_{w} = rolling_mean($close, w).over("symbol") * ALPHA
 }
-export in_pool = IS_IN($sector, SECTORS)
+export in_pool = is_in($sector, SECTORS)
 export net_fee = $fee + FEE_RATE
 export after_cutoff = $trade_date >= CUTOFF
-export selected = if(USE_EMA, EMA($close, W).over("symbol"), MEAN($close, W).over("symbol"))
+export selected = if(USE_EMA, ewm_mean($close, span=W).over("symbol"), rolling_mean($close, W).over("symbol"))
 `;
     const consts = {
       W: 2,
@@ -627,6 +630,62 @@ for x in ZS {
       "array -0.0 must preserve sign bit",
     );
     nzEng.free();
+  }
+
+  // 9. Formal Lean 4 plan verification over WASM (streaming + OfflineOnly)
+  {
+    const streamingScript = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+const W: Int64
+export ma = rolling_mean($close, W).over("symbol")
+export rk = rank(ma).over("timestamp")
+`;
+    const streamingPlan = compile(streamingScript, { consts: { W: 3 } });
+    assert.strictEqual(streamingPlan.isStreaming, true);
+    const cert = streamingPlan.verifyLean();
+    assert.strictEqual(cert.typeChecked, true);
+    assert.strictEqual(cert.isCausal, true);
+    assert.ok(cert.checkedDecls > 0, "expected checkedDecls > 0");
+    assert.deepStrictEqual(cert.verifiedOutputs, ["ma", "rk"]);
+    assert.deepStrictEqual(cert.nonCausalNodes, []);
+    assert.ok(
+      cert.kernelVersion.includes("nanoda_lib"),
+      `unexpected kernelVersion: ${cert.kernelVersion}`,
+    );
+    streamingPlan.free();
+
+    const offlineScript = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+export fut = lag($close, -1).over("symbol")
+`;
+    const offlinePlan = compile(offlineScript);
+    assert.strictEqual(offlinePlan.isStreaming, false);
+    const offlineCert = offlinePlan.verifyLean();
+    assert.strictEqual(offlineCert.typeChecked, true);
+    assert.strictEqual(offlineCert.isCausal, false);
+    assert.ok(offlineCert.checkedDecls > 0, "expected checkedDecls > 0");
+    assert.deepStrictEqual(offlineCert.verifiedOutputs, ["fut"]);
+    assert.ok(
+      offlineCert.nonCausalNodes.length > 0,
+      "expected non-empty nonCausalNodes",
+    );
+    assert.ok(
+      offlineCert.kernelVersion.includes("nanoda_lib"),
+      `unexpected kernelVersion: ${offlineCert.kernelVersion}`,
+    );
+    offlinePlan.free();
   }
 
   console.log("ringstate-ts test_core: ALL CHECKS PASSED");

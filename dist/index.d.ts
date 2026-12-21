@@ -16,6 +16,14 @@ export interface CompileOptions {
     readonly optNodeLimit?: number | null;
     readonly consts?: Readonly<Record<string, ConstInput>>;
 }
+export interface LeanVerification {
+    readonly typeChecked: boolean;
+    readonly isCausal: boolean;
+    readonly checkedDecls: number;
+    readonly verifiedOutputs: string[];
+    readonly nonCausalNodes: string[];
+    readonly kernelVersion: string;
+}
 export declare class RingStateError extends Error {
     constructor(message: string);
 }
@@ -45,6 +53,8 @@ export declare class Plan extends MetadataBase<FfiPlan> {
     /** @internal */
     constructor(inner: FfiPlan);
     get isStreaming(): boolean;
+    /** Formally verify this compiled plan using the embedded Lean 4 kernel. */
+    verifyLean(): LeanVerification;
 }
 /** Compile a RingState script declaring schema { ... }, key entity, and key time. */
 export declare function compile(script: string, options?: CompileOptions): Plan;

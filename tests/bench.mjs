@@ -42,11 +42,11 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-let ret1 = PCT_CHANGE($close, 1).over("symbol")
-export ma_5 = MEAN($close, 5).over("symbol")
-export ma_20 = MEAN($close, 20).over("symbol")
-export mom_10 = MEAN(ret1, 10).over("symbol")
-export cs_rank = RANK(ma_5 / ma_20).over("timestamp")
+let ret1 = pct_change($close, 1).over("symbol")
+export ma_5 = rolling_mean($close, 5).over("symbol")
+export ma_20 = rolling_mean($close, 20).over("symbol")
+export mom_10 = rolling_mean(ret1, 10).over("symbol")
+export cs_rank = rank(ma_5 / ma_20).over("timestamp")
 `,
   },
   {
@@ -63,17 +63,17 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-let ret1 = PCT_CHANGE($close, 1).over("symbol")
+let ret1 = pct_change($close, 1).over("symbol")
 for w in [5, 10, 20] {
-    export ma_{w} = MEAN($close, w).over("symbol")
-    export std_{w} = STD($close, w).over("symbol")
-    export z_{w} = ZSCORE($close, w).over("symbol")
+    export ma_{w} = rolling_mean($close, w).over("symbol")
+    export std_{w} = rolling_std($close, w).over("symbol")
+    export z_{w} = rolling_zscore($close, w).over("symbol")
 }
-export ema_12 = EMA($close, 12).over("symbol")
-export ema_26 = EMA($close, 26).over("symbol")
+export ema_12 = ewm_mean($close, span=12).over("symbol")
+export ema_26 = ewm_mean($close, span=26).over("symbol")
 export macd = ema_12 - ema_26
-export cs_rank_ret = RANK(ret1).over("timestamp")
-export cs_mean_macd = MEAN(macd).over("timestamp")
+export cs_rank_ret = rank(ret1).over("timestamp")
+export cs_mean_macd = mean(macd).over("timestamp")
 `,
   },
   {
@@ -91,9 +91,9 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-let beta = BETA($high, $low, 18).over("symbol")
-let r2 = RSQUARE_XY($high, $low, 18).over("symbol")
-let std_beta = ZSCORE(beta, 60).over("symbol")
+let beta = rolling_beta($high, $low, 18).over("symbol")
+let r2 = rolling_rsquare_xy($high, $low, 18).over("symbol")
+let std_beta = rolling_zscore(beta, 60).over("symbol")
 
 export rsrs_beta = beta
 export rsrs_r2 = r2
@@ -122,12 +122,12 @@ schema {
 key entity = "symbol"
 key time = "timestamp"
 
-export price = OPT_PRICE($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export delta = OPT_DELTA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export gamma = OPT_GAMMA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export vega  = OPT_VEGA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export theta = OPT_THETA($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
-export rho   = OPT_RHO($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export price = opt_price($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export delta = opt_delta($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export gamma = opt_gamma($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export vega  = opt_vega($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export theta = opt_theta($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
+export rho   = opt_rho($is_call, $spot, $strike, $tau, $rate, $div_yield, $vol, model="bsm")
 `,
   },
   {
@@ -177,66 +177,66 @@ export depth_ratio_l3 = b_dep / (a_dep + 1e-12)
 export book_slope_bid = ($bid_sz3 - $bid_sz1) / (($bid_px1 - $bid_px3) + 1e-12)
 export book_slope_ask = ($ask_sz3 - $ask_sz1) / (($ask_px3 - $ask_px1) + 1e-12)
 
-let pb1 = REF($bid_px1, 1).over("symbol")
-let sb1 = REF($bid_sz1, 1).over("symbol")
-let pa1 = REF($ask_px1, 1).over("symbol")
-let sa1 = REF($ask_sz1, 1).over("symbol")
+let pb1 = lag($bid_px1, 1).over("symbol")
+let sb1 = lag($bid_sz1, 1).over("symbol")
+let pa1 = lag($ask_px1, 1).over("symbol")
+let sa1 = lag($ask_sz1, 1).over("symbol")
 let eb1 = if($bid_px1 > pb1, $bid_sz1, if($bid_px1 == pb1, $bid_sz1 - sb1, -sb1))
 let ea1 = if($ask_px1 < pa1, $ask_sz1, if($ask_px1 == pa1, $ask_sz1 - sa1, -sa1))
 let ofi1 = eb1 - ea1
 
-let pb2 = REF($bid_px2, 1).over("symbol")
-let sb2 = REF($bid_sz2, 1).over("symbol")
-let pa2 = REF($ask_px2, 1).over("symbol")
-let sa2 = REF($ask_sz2, 1).over("symbol")
+let pb2 = lag($bid_px2, 1).over("symbol")
+let sb2 = lag($bid_sz2, 1).over("symbol")
+let pa2 = lag($ask_px2, 1).over("symbol")
+let sa2 = lag($ask_sz2, 1).over("symbol")
 let eb2 = if($bid_px2 > pb2, $bid_sz2, if($bid_px2 == pb2, $bid_sz2 - sb2, -sb2))
 let ea2 = if($ask_px2 < pa2, $ask_sz2, if($ask_px2 == pa2, $ask_sz2 - sa2, -sa2))
 let ofi2 = eb2 - ea2
 
-let pb3 = REF($bid_px3, 1).over("symbol")
-let sb3 = REF($bid_sz3, 1).over("symbol")
-let pa3 = REF($ask_px3, 1).over("symbol")
-let sa3 = REF($ask_sz3, 1).over("symbol")
+let pb3 = lag($bid_px3, 1).over("symbol")
+let sb3 = lag($bid_sz3, 1).over("symbol")
+let pa3 = lag($ask_px3, 1).over("symbol")
+let sa3 = lag($ask_sz3, 1).over("symbol")
 let eb3 = if($bid_px3 > pb3, $bid_sz3, if($bid_px3 == pb3, $bid_sz3 - sb3, -sb3))
 let ea3 = if($ask_px3 < pa3, $ask_sz3, if($ask_px3 == pa3, $ask_sz3 - sa3, -sa3))
 let ofi3 = eb3 - ea3
 
 let mlofi = 0.5 * ofi1 + 0.3 * ofi2 + 0.2 * ofi3
-let ofi_z = ZSCORE(mlofi, 20).over("symbol")
+let ofi_z = rolling_zscore(mlofi, 20).over("symbol")
 
 export ofi_l1         = ofi1
 export ofi_l2         = ofi2
 export ofi_l3         = ofi3
 export mlofi_weighted = mlofi
-export ofi_sum_20     = SUM(mlofi, 20).over("symbol")
+export ofi_sum_20     = rolling_sum(mlofi, 20).over("symbol")
 export ofi_zscore_20  = ofi_z
 
-let d_trade    = DELTA($trade_px, 1).over("symbol")
-let d_mid      = DELTA(mid, 1).over("symbol")
-let mid_ret    = LOG_RETURN(mid, 1).over("symbol")
-let sigma_ewm  = EWM_STD(d_trade, span=20).over("symbol")
+let d_trade    = delta($trade_px, 1).over("symbol")
+let d_mid      = delta(mid, 1).over("symbol")
+let mid_ret    = log_return(mid, 1).over("symbol")
+let sigma_ewm  = ewm_std(d_trade, span=20).over("symbol")
 let z_bvc      = d_trade / (sigma_ewm * 1.4142135623730951 + 1e-12)
-let buy_prob   = 0.5 * (1.0 + ERF(z_bvc))
+let buy_prob   = 0.5 * (1.0 + erf(z_bvc))
 let buy_vol    = $trade_vol * buy_prob
 let sell_vol   = $trade_vol * (1.0 - buy_prob)
 let signed_vol = buy_vol - sell_vol
-let vpin       = SUM(ABS(buy_vol - sell_vol), 20).over("symbol") / (SUM($trade_vol, 20).over("symbol") + 1e-12)
-let roll_cov   = COV(d_mid, REF(d_mid, 1).over("symbol"), 20).over("symbol")
-let rvol       = STD(mid_ret, 20).over("symbol")
+let vpin       = rolling_sum(abs(buy_vol - sell_vol), 20).over("symbol") / (rolling_sum($trade_vol, 20).over("symbol") + 1e-12)
+let roll_cov   = rolling_cov(d_mid, lag(d_mid, 1).over("symbol"), 20).over("symbol")
+let rvol       = rolling_std(mid_ret, 20).over("symbol")
 
 export bvc_buy_prob    = buy_prob
 export vpin_20         = vpin
-export kyle_lambda_20  = BETA(d_mid, signed_vol, 20).over("symbol")
-export roll_spread_20  = 2.0 * SQRT(GREATER(0.0, -roll_cov))
+export kyle_lambda_20  = rolling_beta(d_mid, signed_vol, 20).over("symbol")
+export roll_spread_20  = 2.0 * sqrt(greater(0.0, -roll_cov))
 export realized_vol_20 = rvol
 
-let alpha_sig = 0.5 * o1 + 0.3 * o3 + 0.2 * CLIP(FILL_NULL(ofi_z, 0.0), -3.0, 3.0) / 3.0
+let alpha_sig = 0.5 * o1 + 0.3 * o3 + 0.2 * clip(fill_null(ofi_z, 0.0), -3.0, 3.0) / 3.0
 let res_px    = mid + 0.5 * sprd * alpha_sig
 
 export alpha_forecast    = alpha_sig
 export reservation_price = res_px
 export quote_skew_bps    = 10000.0 * (res_px - mid) / (mid + 1e-12)
-export toxicity_rank     = RANK(vpin).over("timestamp")
+export toxicity_rank     = rank(vpin).over("timestamp")
 `,
   },
   {
@@ -257,11 +257,11 @@ key entity = "symbol"
 key time = "timestamp"
 
 let notional = $close * $qty
-let ma10 = MEAN(notional, 10, min_samples=1).over("symbol")
-let sec_mean = MEAN(notional).over(["timestamp", "sector"])
-export gated_notional = if($active & ($close > 0.0), notional - ma10, 0.0)
+let ma10 = rolling_mean(notional, 10, min_samples=1).over("symbol")
+let sec_mean = mean(notional).over(["timestamp", "sector"])
+export gated_notional = if($active and ($close > 0.0), notional - ma10, 0.0)
 export sector_rel = notional - sec_mean
-export sector_rank = RANK(notional).over(["timestamp", "sector"])
+export sector_rank = rank(notional).over(["timestamp", "sector"])
 `,
   },
 ];

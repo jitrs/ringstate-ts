@@ -20,11 +20,18 @@ async function main() {
   const ops = listOperators();
   assert.ok(ops.length >= 90, `expected >= 90 operators, got ${ops.length}`);
   const names = new Set(ops.map((o) => o.name));
-  for (const req of ["MEAN", "RANK", "OPT_PRICE", "DT_YEAR", "OLS_RESID"]) {
+  for (const req of [
+    "rolling_mean",
+    "mean",
+    "rank",
+    "opt_price",
+    "dt_year",
+    "ols_resid",
+  ]) {
     assert.ok(names.has(req), `missing operator ${req}`);
   }
-  const madOp = ops.find((o) => o.name === "MAD");
-  assert.ok(madOp, "missing MAD operator");
+  const madOp = ops.find((o) => o.name === "mad_winsorize");
+  assert.ok(madOp, "missing mad_winsorize operator");
   assert.deepEqual(
     madOp.parameters.map((p) => p.label.split(":")[0]),
     ["x", "n", "k"],
@@ -34,18 +41,18 @@ async function main() {
   const script =
     'key entity = "symbol"\n' +
     'key time = "timestamp"\n' +
-    'export a = MAEN($close, 5).over("symbol")\n' +
-    "export b = MEAN($close, 5)\n" +
-    'export lead = LAG($close, -1).over("symbol")\n';
+    'export a = rolling_maen($close, 5).over("symbol")\n' +
+    "export b = rolling_mean($close, 5)\n" +
+    'export lead = lag($close, -1).over("symbol")\n';
   const diags = analyzeScript(script);
   const codes = new Set(diags.map((d) => d.code));
   assert.ok(codes.has("E203") && codes.has("E202") && codes.has("E501"));
   const typo = diags.find((d) => d.code === "E203");
-  assert.equal(typo.hint, "did you mean 'MEAN'?");
+  assert.equal(typo.hint, "did you mean 'rolling_mean'?");
   const offline = diags.find((d) => d.code === "E501");
   assert.equal(offline.severity, 3);
 
-  // 3. Context-aware completion with in-script schema (`$`) and without schema (`.`)
+  // 3. Context-aware completion with in-script schema (`$`), function prefix, and `.over`
   const colScript =
     "schema {\n" +
     "    timestamp: Int64\n" +
@@ -59,15 +66,20 @@ async function main() {
     ["$close"],
   );
 
-  const methodItems = complete("export x = $close.rolling_m", 27);
-  assert.ok(methodItems.some((it) => it.label === "rolling_mean"));
+  const fnItems = complete("export x = rolling_m", 20);
+  assert.ok(fnItems.some((it) => it.label === "rolling_mean"));
+  const overItems = complete("export x = rolling_mean($close, 5).ov", 37);
+  assert.deepEqual(
+    overItems.map((it) => it.label),
+    ["over"],
+  );
 
   // 4. Hover & Signature Help
-  const sOpt = "export p = OPT_PRICE(true, $s, $k, $t, $r, $q, $v)";
+  const sOpt = "export p = opt_price(true, $s, $k, $t, $r, $q, $v)";
   const h = hover(sOpt, 13);
-  assert.ok(h && h.contentsMarkdown.includes("OPT_PRICE"));
+  assert.ok(h && h.contentsMarkdown.includes("opt_price"));
   const sig = signatureHelp(sOpt, sOpt.indexOf("$t"));
-  assert.ok(sig && sig.label.startsWith("OPT_PRICE("));
+  assert.ok(sig && sig.label.startsWith("opt_price("));
   assert.equal(sig.activeParameter, 3);
 
   // 5. Live stdio JSON-RPC 2.0 roundtrip against bin/ringstate-lsp.mjs
@@ -89,7 +101,7 @@ async function main() {
           uri: "file:///test.txt",
           languageId: "plaintext",
           version: 1,
-          text: 'export a = MAEN($close, 5).over("symbol")\n',
+          text: 'export a = rolling_maen($close, 5).over("symbol")\n',
         },
       },
     }),
@@ -99,7 +111,7 @@ async function main() {
       method: "textDocument/hover",
       params: {
         textDocument: { uri: "file:///test.txt" },
-        position: { line: 0, character: 28 },
+        position: { line: 0, character: 36 },
       },
     }),
     frame({ jsonrpc: "2.0", id: 3, method: "shutdown", params: null }),
@@ -150,7 +162,7 @@ async function main() {
       "}\n" +
       'key entity = "symbol"\n' +
       'key time = "timestamp"\n' +
-      'export ma2 = MEAN($close, 2).over("symbol")\n';
+      'export ma2 = rolling_mean($close, 2).over("symbol")\n';
     assert.deepEqual(analyzeScript(validScript), []);
 
     const badDiags = analyzeScript(
@@ -207,7 +219,7 @@ async function main() {
             uri: "file:///utf8.txt",
             languageId: "plaintext",
             version: 1,
-            text: '# 中文\r\nexport a = MAEN($close, 5).over("symbol")\r\n',
+            text: '# 中文\r\nexport a = rolling_maen($close, 5).over("symbol")\r\n',
           },
         },
       }),
@@ -217,7 +229,7 @@ async function main() {
         method: "textDocument/signatureHelp",
         params: {
           textDocument: { uri: "file:///utf8.txt" },
-          position: { line: 1, character: 19 },
+          position: { line: 1, character: 27 },
         },
       }),
       frame({ jsonrpc: "2.0", id: 12, method: "shutdown", params: null }),
@@ -244,12 +256,12 @@ async function main() {
     assert.equal(e203.range.start.character, 11);
 
     // Programmatic UTF-8 signature help
-    const utf8SigScript = "x = 中MEAN($close, ";
+    const utf8SigScript = "x = 中rolling_mean($close, ";
     const utf8Sig = signatureHelp(
       utf8SigScript,
       Buffer.byteLength(utf8SigScript, "utf8"),
     );
-    assert.ok(utf8Sig && utf8Sig.label.startsWith("MEAN("));
+    assert.ok(utf8Sig && utf8Sig.label.startsWith("rolling_mean("));
     assert.equal(utf8Sig.activeParameter, 1);
   }
 

@@ -10,11 +10,11 @@
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://github.com/jitrs/ringstate-py)
 [![TypeScript / WASM](https://img.shields.io/badge/TypeScript-WASM-3178C6.svg)](https://github.com/jitrs/ringstate-ts)
-[![Operators](https://img.shields.io/badge/Operators-167-0f766e.svg)](https://jitrs.github.io/ringstate-docs/operators.json)
+[![Operators](https://img.shields.io/badge/Operators-181-0f766e.svg)](https://jitrs.github.io/ringstate-docs/operators.json)
 [![Presets](https://img.shields.io/badge/Industry%20Presets-33-0f766e.svg)](https://jitrs.github.io/ringstate-docs/zh-cn/examples/presets/)
 [![Lean 4](https://img.shields.io/badge/Formal%20Verification-Lean%204-7c3aed.svg)](https://jitrs.github.io/ringstate-docs/zh-cn/internals/architecture/)
 
-[在线文档](https://jitrs.github.io/ringstate-docs/zh-cn/) · [AI 原生设计](https://jitrs.github.io/ringstate-docs/zh-cn/introduction/ai-friendly/) · [AI 编写指南](https://jitrs.github.io/ringstate-docs/zh-cn/how-to/) · [内置 LSP](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/lsp/) · [167 算子目录](https://jitrs.github.io/ringstate-docs/operators.json) · [Python SDK](https://github.com/jitrs/ringstate-py) · [TypeScript / WASM SDK](https://github.com/jitrs/ringstate-ts)
+[在线文档](https://jitrs.github.io/ringstate-docs/zh-cn/) · [AI 原生设计](https://jitrs.github.io/ringstate-docs/zh-cn/introduction/ai-friendly/) · [AI 编写指南](https://jitrs.github.io/ringstate-docs/zh-cn/how-to/) · [内置 LSP](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/lsp/) · [181 算子目录](https://jitrs.github.io/ringstate-docs/operators.json) · [Python SDK](https://github.com/jitrs/ringstate-py) · [TypeScript / WASM SDK](https://github.com/jitrs/ringstate-ts)
 
 </div>
 
@@ -185,12 +185,12 @@ plan.free();
 
 </details>
 
-## 9 大行业 · 33 套开箱预置 · 167 个内置算子
+## 9 大行业 · 33 套开箱预置 · 181 个内置算子
 
 覆盖 **量化金融**（Alpha101/158/191/360、高频盘口、期权链）、**风控反欺诈**、**工业物联网（IoT）**、**可观测性（SRE / APM）**、**能源电力**、**气象环保**、**供应链物流**、**医疗监护** 与 **游戏反作弊** 9 大领域：
 
 - 浏览全部 33 套可运行预置：[行业预置脚本](https://jitrs.github.io/ringstate-docs/zh-cn/examples/presets/)
-- 查阅全部 167 个算子：[全量算子参考](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/operators/) · [机器可读 JSON](https://jitrs.github.io/ringstate-docs/operators.json)
+- 查阅全部 181 个算子：[全量算子参考](https://jitrs.github.io/ringstate-docs/zh-cn/dsl/operators/) · [机器可读 JSON](https://jitrs.github.io/ringstate-docs/operators.json)
 
 ## 文档导航
 

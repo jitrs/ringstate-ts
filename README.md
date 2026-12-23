@@ -10,11 +10,11 @@
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://github.com/jitrs/ringstate-py)
 [![TypeScript / WASM](https://img.shields.io/badge/TypeScript-WASM-3178C6.svg)](https://github.com/jitrs/ringstate-ts)
-[![Operators](https://img.shields.io/badge/Operators-181-0f766e.svg)](https://jitrs.github.io/ringstate-docs/operators.json)
+[![Operators](https://img.shields.io/badge/Operators-218-0f766e.svg)](https://jitrs.github.io/ringstate-docs/operators.json)
 [![Presets](https://img.shields.io/badge/Industry%20Presets-33-0f766e.svg)](https://jitrs.github.io/ringstate-docs/examples/presets/)
 [![Lean 4](https://img.shields.io/badge/Formal%20Verification-Lean%204-7c3aed.svg)](https://jitrs.github.io/ringstate-docs/internals/architecture/)
 
-[Documentation](https://jitrs.github.io/ringstate-docs/) · [AI-Native Design](https://jitrs.github.io/ringstate-docs/introduction/ai-friendly/) · [AI Guide](https://jitrs.github.io/ringstate-docs/how-to/) · [Built-in LSP](https://jitrs.github.io/ringstate-docs/dsl/lsp/) · [181 Operators JSON](https://jitrs.github.io/ringstate-docs/operators.json) · [Python SDK](https://github.com/jitrs/ringstate-py) · [TypeScript / WASM SDK](https://github.com/jitrs/ringstate-ts)
+[Documentation](https://jitrs.github.io/ringstate-docs/) · [AI-Native Design](https://jitrs.github.io/ringstate-docs/introduction/ai-friendly/) · [AI Guide](https://jitrs.github.io/ringstate-docs/how-to/) · [Built-in LSP](https://jitrs.github.io/ringstate-docs/dsl/lsp/) · [218 Operators JSON](https://jitrs.github.io/ringstate-docs/operators.json) · [Python SDK](https://github.com/jitrs/ringstate-py) · [TypeScript / WASM SDK](https://github.com/jitrs/ringstate-ts)
 
 </div>
 
@@ -185,12 +185,12 @@ plan.free();
 
 </details>
 
-## 9 Domains · 33 Presets · 181 Built-in Operators
+## 9 Domains · 33 Presets · 218 Built-in Operators
 
 Covers **Quantitative Finance** (Alpha101/158/191/360, LOB, Option Chains), **Risk & Fraud**, **Industrial IoT**, **Observability (SRE / APM)**, **Energy**, **Weather**, **Supply Chain**, **Healthcare**, and **Gaming**:
 
 - Browse all 33 runnable scripts: [Industry Presets](https://jitrs.github.io/ringstate-docs/examples/presets/)
-- Explore all 181 operators: [Operators Reference](https://jitrs.github.io/ringstate-docs/dsl/operators/) · [Machine-Readable JSON](https://jitrs.github.io/ringstate-docs/operators.json)
+- Explore all 218 operators: [Operators Reference](https://jitrs.github.io/ringstate-docs/dsl/operators/) · [Machine-Readable JSON](https://jitrs.github.io/ringstate-docs/operators.json)
 
 ## Documentation
 

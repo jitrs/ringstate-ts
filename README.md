@@ -60,10 +60,10 @@ Single-thread measurements — see [Benchmarks](https://jitrs.github.io/ringstat
 
 | Metric | Measured Result | Notes |
 | --- | --- | --- |
-| **Streaming tick latency** | **`32.5–105 µs`** | Single-thread `StreamEngine` per-tick latency across high-frequency and multi-metric presets |
-| **Streaming throughput** | **`7.20–8.47M rows/s`** | Incremental streaming throughput across 33 industry presets |
-| **Single-entity live preview** | **`10–49×` faster / `1.9–10.1 µs`** | `LiveEngine.put()` speedup vs full-cross-section streaming, with intra-cycle revisions and batch commit |
-| **WebAssembly speed & precision** | **`> 1.2M rows/s` / `≤ 1.4e-14`** | Browser / Node.js / Bun rolling regression throughput, bit-exact with native Python |
+| **Streaming tick latency** | **`36.2–110.9 µs`** | Single-thread `StreamEngine` per-tick latency across high-frequency and multi-metric presets |
+| **Streaming throughput** | **`7.82–8.76M rows/s`** | Single-thread incremental streaming throughput (up to **9.39M rows/s** in `BatchEngine`) |
+| **Single-entity live preview** | **`13–46×` faster / `1.5–9.5 µs`** | `LiveEngine.put()` speedup vs full-cross-section streaming, with intra-cycle revisions and batch commit |
+| **WebAssembly speed & precision** | **`up to 2.28M rows/s` / `≤ 1.4e-14`** | Browser / Node.js / Bun WASM commit & streaming throughput, bit-exact with native Python |
 
 ## 30-Second Quick Start
 

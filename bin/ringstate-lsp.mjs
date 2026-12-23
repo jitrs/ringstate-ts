@@ -101,7 +101,7 @@ async function main() {
             completionProvider: { triggerCharacters: [".", "$"] },
             signatureHelpProvider: { triggerCharacters: ["(", ","] },
           },
-          serverInfo: { name: "ringstate-lsp", version: "0.1.5" },
+          serverInfo: { name: "ringstate-lsp", version: "0.1.6" },
         },
       });
     } else if (method === "initialized") {

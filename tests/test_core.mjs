@@ -761,6 +761,125 @@ export spread = ($close - m5.ma2) + m5.rk
     mtfPlan.free();
   }
 
+  // 11. ViewGraph Extensions (group_view + dollar_bar + chained event_view, Stream == Live + Lean 4)
+  {
+    const vgScript = `
+schema {
+    timestamp: Datetime("ms")
+    symbol: String
+    sector: String
+    close: Float64
+    ret: Float64
+    volume: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+resample m5 = "5m" (align = "live") {
+    let c = last($close)
+    let v = mean($volume)
+    export ma2 = rolling_mean(c, 2).over("symbol")
+    export vol_m5 = v
+}
+
+group_view sector_idx (by = $sector) {
+    let s_ret = mean($ret)
+    let s_vol = sum($volume)
+    export mom = rolling_sum(s_ret, 3).over("sector")
+    export rk = rank(s_vol, pct = true).over("timestamp")
+}
+
+resample dv = dollar_bar($close * $volume, threshold = 20000.0, align = "live") {
+    let c = last($close)
+    export ma2 = rolling_mean(c, 2).over("symbol")
+}
+
+event_view big_vol (when = $volume > 1.15 * m5.vol_m5) {
+    export ev_ret = rolling_mean($ret, 3).over("symbol")
+}
+
+export sec_mom = sector_idx.mom
+export sec_rk = sector_idx.rk
+export dv_ma2 = dv.ma2
+export ev_ret = big_vol.ev_ret
+export alpha = ($close - dv.ma2) + fill_null(sector_idx.mom, 0.0) + fill_null(big_vol.ev_ret, 0.0)
+`;
+    const dayMs = 86_400_000n;
+    const minMs = 60_000n;
+    const day = 19_755n;
+    const syms = [
+      ["A", "Tech"],
+      ["B", "Tech"],
+      ["C", "Fin"],
+      ["D", null],
+    ];
+
+    const tsArr = [];
+    const symArr = [];
+    const secArr = [];
+    const closeArr = [];
+    const retArr = [];
+    const volArr = [];
+    for (let m = 1; m <= 20; m++) {
+      const t = day * dayMs + BigInt(9 * 60 + 30 + m) * minMs;
+      for (const [si, [sym, sec]] of syms.entries()) {
+        tsArr.push(t);
+        symArr.push(sym);
+        secArr.push(sec);
+        closeArr.push(100.0 + si * 10.0 + m * 0.6);
+        retArr.push(Math.sin(m * 0.35 + si) * 0.02);
+        volArr.push((m + si) % 3 === 0 ? 220.0 : 80.0);
+      }
+    }
+
+    const vgTable = new Table({
+      timestamp: makeVector(
+        makeData({
+          type: new TimestampMillisecond(),
+          length: tsArr.length,
+          data: BigInt64Array.from(tsArr),
+        }),
+      ),
+      symbol: vectorFromArray(symArr, new Utf8()),
+      sector: vectorFromArray(secArr, new Utf8()),
+      close: vectorFromArray(closeArr, new Float64()),
+      ret: vectorFromArray(retArr, new Float64()),
+      volume: vectorFromArray(volArr, new Float64()),
+    });
+
+    const vgPlan = compile(vgScript);
+    assert.strictEqual(vgPlan.isStreaming, true);
+    const leanRes = vgPlan.verifyLean();
+    assert.strictEqual(leanRes.passed, true);
+    assert.deepStrictEqual(leanRes.issues, []);
+
+    const streamEng = StreamEngine.build(vgPlan);
+    const liveEng = LiveEngine.build(vgPlan);
+    const streamOut = streamEng.step(vgTable);
+    const liveOut = liveEng.step(vgTable);
+    assertTablesBitEqual(streamOut, liveOut);
+
+    const evVals = colValues(streamOut, "ev_ret");
+    assert.ok(
+      evVals.some((v) => v !== null),
+      "expected chained event_view to trigger at least once",
+    );
+    const dvVals = colValues(streamOut, "dv_ma2");
+    assert.ok(
+      dvVals[dvVals.length - 1] !== null,
+      "expected populated dv_ma2 at final row",
+    );
+    assert.strictEqual(
+      colValues(streamOut, "sec_mom")[3],
+      null,
+      "null sector must yield null sec_mom",
+    );
+
+    streamEng.free();
+    liveEng.free();
+    vgPlan.free();
+  }
+
   console.log("ringstate-ts test_core: ALL CHECKS PASSED");
 }
 

@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import {
   Float64,
   Table,
+  TimestampMillisecond,
   Utf8,
+  makeData,
   makeVector,
   vectorFromArray,
 } from "apache-arrow";
@@ -669,6 +671,94 @@ export fut = lag($close, -1).over("symbol")
     assert.strictEqual(offlineRes.passed, false);
     assert.ok(offlineRes.issues.length > 0, "expected non-empty issues");
     offlinePlan.free();
+  }
+
+  // 10. Multi-Timeframe resample (cn_a live + closed, high-TF rank, Stream == Live + Lean 4)
+  {
+    const mtfScript = `
+schema {
+    timestamp: Datetime("ms")
+    symbol: String
+    close: Float64
+    volume: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+
+resample m5 = "5m" (session = "cn_a", align = "live", closed = "right", pre_open = "merge_first") {
+    let c = last($close)
+    let vwap = sum($close * $volume) / sum($volume)
+    export ma2 = rolling_mean(c, 2).over("symbol")
+    export rk = rank(vwap).over("timestamp")
+}
+
+resample m15 = "15m" (session = "cn_a", align = "closed", closed = "right", pre_open = "merge_first") {
+    let c = last($close)
+    export ma2 = rolling_mean(c, 2).over("symbol")
+    export rk = rank(c).over("timestamp")
+}
+
+export m5_ma2 = m5.ma2
+export m5_rk = m5.rk
+export m15_ma2 = m15.ma2
+export m15_rk = m15.rk
+export spread = ($close - m5.ma2) + m5.rk
+`;
+    const dayMs = 86_400_000n;
+    const minMs = 60_000n;
+    const day = 19_755n;
+    const times = [day * dayMs + BigInt(9 * 60 + 25) * minMs];
+    for (let m = 1; m <= 30; m++) {
+      times.push(day * dayMs + BigInt(9 * 60 + 30 + m) * minMs);
+    }
+
+    const tsArr = [];
+    const symArr = [];
+    const closeArr = [];
+    const volArr = [];
+    for (let ti = 0; ti < times.length; ti++) {
+      for (const [si, sym] of ["A", "B"].entries()) {
+        tsArr.push(times[ti]);
+        symArr.push(sym);
+        closeArr.push(100.0 + si * 10.0 + ti * 0.5 + Math.sin(ti * 0.4 + si));
+        volArr.push(100.0 + ((ti * 7 + si * 11) % 40));
+      }
+    }
+
+    const mtfTable = new Table({
+      timestamp: makeVector(
+        makeData({
+          type: new TimestampMillisecond(),
+          length: tsArr.length,
+          data: BigInt64Array.from(tsArr),
+        }),
+      ),
+      symbol: vectorFromArray(symArr, new Utf8()),
+      close: vectorFromArray(closeArr, new Float64()),
+      volume: vectorFromArray(volArr, new Float64()),
+    });
+
+    const mtfPlan = compile(mtfScript);
+    assert.strictEqual(mtfPlan.isStreaming, true);
+    const leanRes = mtfPlan.verifyLean();
+    assert.strictEqual(leanRes.passed, true);
+    assert.deepStrictEqual(leanRes.issues, []);
+
+    const streamEng = StreamEngine.build(mtfPlan);
+    const liveEng = LiveEngine.build(mtfPlan);
+    const streamOut = streamEng.step(mtfTable);
+    const liveOut = liveEng.step(mtfTable);
+    assertTablesBitEqual(streamOut, liveOut);
+
+    const m15Vals = colValues(streamOut, "m15_ma2");
+    assert.ok(
+      m15Vals[m15Vals.length - 1] !== null,
+      "expected populated m15_ma2 after two closed 15m bars",
+    );
+
+    streamEng.free();
+    liveEng.free();
+    mtfPlan.free();
   }
 
   console.log("ringstate-ts test_core: ALL CHECKS PASSED");

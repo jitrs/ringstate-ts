@@ -10,11 +10,11 @@
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://github.com/jitrs/ringstate-py)
 [![TypeScript / WASM](https://img.shields.io/badge/TypeScript-WASM-3178C6.svg)](https://github.com/jitrs/ringstate-ts)
-[![Operators](https://img.shields.io/badge/Operators-218-0f766e.svg)](https://jitrs.github.io/ringstate-docs/operators.json)
-[![Presets](https://img.shields.io/badge/Industry%20Presets-33-0f766e.svg)](https://jitrs.github.io/ringstate-docs/examples/presets/)
+[![Operators](https://img.shields.io/badge/Operators-222-0f766e.svg)](https://jitrs.github.io/ringstate-docs/operators.json)
+[![Presets](https://img.shields.io/badge/Industry%20Presets-34-0f766e.svg)](https://jitrs.github.io/ringstate-docs/examples/presets/)
 [![Lean 4](https://img.shields.io/badge/Formal%20Verification-Lean%204-7c3aed.svg)](https://jitrs.github.io/ringstate-docs/internals/architecture/)
 
-[Documentation](https://jitrs.github.io/ringstate-docs/) · [AI-Native Design](https://jitrs.github.io/ringstate-docs/introduction/ai-friendly/) · [AI Guide](https://jitrs.github.io/ringstate-docs/how-to/) · [Built-in LSP](https://jitrs.github.io/ringstate-docs/dsl/lsp/) · [218 Operators JSON](https://jitrs.github.io/ringstate-docs/operators.json) · [Python SDK](https://github.com/jitrs/ringstate-py) · [TypeScript / WASM SDK](https://github.com/jitrs/ringstate-ts)
+[Documentation](https://jitrs.github.io/ringstate-docs/) · [AI-Native Design](https://jitrs.github.io/ringstate-docs/introduction/ai-friendly/) · [AI Guide](https://jitrs.github.io/ringstate-docs/how-to/) · [Built-in LSP](https://jitrs.github.io/ringstate-docs/dsl/lsp/) · [222 Operators JSON](https://jitrs.github.io/ringstate-docs/operators.json) · [Python SDK](https://github.com/jitrs/ringstate-py) · [TypeScript / WASM SDK](https://github.com/jitrs/ringstate-ts)
 
 </div>
 
@@ -45,7 +45,7 @@ Fetch and follow instructions from https://jitrs.github.io/ringstate-docs/how-to
 
 ```mermaid
 flowchart TD
-    A["RingState DSL<br/>schema · key · fn · for · .over()"] --> B["Built-in Pure-Rust LSP<br/>Diagnostics · Completion · Hover · Signatures"]
+    A["RingState DSL<br/>schema · key · fn · for · views · .over()"] --> B["Built-in Pure-Rust LSP<br/>Diagnostics · Completion · Hover · Signatures"]
     B --> C["Rust Static Compile & Global CSE<br/>Type Promotion · Stage Scheduling · OfflineOnly Check"]
     C --> D["Lean 4 Formal Verification<br/>DAG Acyclicity · Type Safety · Causality"]
     D --> E["Immutable Plan"]
@@ -67,7 +67,7 @@ Single-thread measurements — see [Benchmarks](https://jitrs.github.io/ringstat
 
 ## 30-Second Quick Start
 
-One declarative script supports compile-time pure functions (`fn`), template loops (`for`), and explicit `.over(...)` partitions — validated end-to-end via **LSP diagnostics → static compilation → runtime Lean verification → bit-exact three-mode execution**:
+One declarative script supports compile-time pure functions (`fn`), template loops (`for`), unidirectional derived views (`resample`, `volume_bar`/`dollar_bar`/`tick_bar`, `group_view`, `event_view`), and explicit `.over(...)` partitions — validated end-to-end via **LSP diagnostics → static compilation → runtime Lean verification → bit-exact three-mode execution**:
 
 ### Python
 
@@ -185,12 +185,12 @@ plan.free();
 
 </details>
 
-## 9 Domains · 33 Presets · 218 Built-in Operators
+## 9 Domains · 34 Presets · 222 Built-in Operators
 
 Covers **Quantitative Finance** (Alpha101/158/191/360, LOB, Option Chains), **Risk & Fraud**, **Industrial IoT**, **Observability (SRE / APM)**, **Energy**, **Weather**, **Supply Chain**, **Healthcare**, and **Gaming**:
 
-- Browse all 33 runnable scripts: [Industry Presets](https://jitrs.github.io/ringstate-docs/examples/presets/)
-- Explore all 218 operators: [Operators Reference](https://jitrs.github.io/ringstate-docs/dsl/operators/) · [Machine-Readable JSON](https://jitrs.github.io/ringstate-docs/operators.json)
+- Browse all 34 runnable scripts: [Industry Presets](https://jitrs.github.io/ringstate-docs/examples/presets/)
+- Explore all 222 operators: [Operators Reference](https://jitrs.github.io/ringstate-docs/dsl/operators/) · [Machine-Readable JSON](https://jitrs.github.io/ringstate-docs/operators.json)
 
 ## Documentation
 

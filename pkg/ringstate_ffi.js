@@ -626,6 +626,35 @@ export class LiveEngine extends BoltFFIHandle {
             _module.freeWriter(__boltffiReturnWriter);
         }
     }
+    dumps() {
+        this._assertNotDisposed();
+        const __boltffiReturnWriter = _module.allocWriter(8);
+        try {
+            const __boltffiError = _exports.boltffi_method_class_13ringstate_ffi10LiveEngine5dumps(this._handle, __boltffiReturnWriter.ptr);
+            if (__boltffiError !== 0n) {
+                const __boltffiErrorReader = _module.takePackedBuffer(__boltffiError);
+                throw new FfiErrorException(FfiErrorCodec.decode(__boltffiErrorReader));
+            }
+            return _module.takePackedBytes(_module.readerFromWriter(__boltffiReturnWriter).readU64());
+        }
+        finally {
+            _module.freeWriter(__boltffiReturnWriter);
+        }
+    }
+    loads(bytes) {
+        this._assertNotDisposed();
+        const __boltffi_bytes_allocation = _module.allocWireBytes(bytes);
+        try {
+            const __boltffiError = _exports.boltffi_method_class_13ringstate_ffi10LiveEngine5loads(this._handle, __boltffi_bytes_allocation.ptr, __boltffi_bytes_allocation.len);
+            if (__boltffiError !== 0n) {
+                const __boltffiErrorReader = _module.takePackedBuffer(__boltffiError);
+                throw new FfiErrorException(FfiErrorCodec.decode(__boltffiErrorReader));
+            }
+        }
+        finally {
+            _module.freeAlloc(__boltffi_bytes_allocation);
+        }
+    }
     inputSchemaIpc() {
         this._assertNotDisposed();
         const __boltffiReturnWriter = _module.allocWriter(8);
@@ -866,6 +895,35 @@ export class StreamEngine extends BoltFFIHandle {
     plan() {
         this._assertNotDisposed();
         return Plan._fromHandle(_exports.boltffi_method_class_13ringstate_ffi12StreamEngine4plan(this._handle));
+    }
+    dumps() {
+        this._assertNotDisposed();
+        const __boltffiReturnWriter = _module.allocWriter(8);
+        try {
+            const __boltffiError = _exports.boltffi_method_class_13ringstate_ffi12StreamEngine5dumps(this._handle, __boltffiReturnWriter.ptr);
+            if (__boltffiError !== 0n) {
+                const __boltffiErrorReader = _module.takePackedBuffer(__boltffiError);
+                throw new FfiErrorException(FfiErrorCodec.decode(__boltffiErrorReader));
+            }
+            return _module.takePackedBytes(_module.readerFromWriter(__boltffiReturnWriter).readU64());
+        }
+        finally {
+            _module.freeWriter(__boltffiReturnWriter);
+        }
+    }
+    loads(bytes) {
+        this._assertNotDisposed();
+        const __boltffi_bytes_allocation = _module.allocWireBytes(bytes);
+        try {
+            const __boltffiError = _exports.boltffi_method_class_13ringstate_ffi12StreamEngine5loads(this._handle, __boltffi_bytes_allocation.ptr, __boltffi_bytes_allocation.len);
+            if (__boltffiError !== 0n) {
+                const __boltffiErrorReader = _module.takePackedBuffer(__boltffiError);
+                throw new FfiErrorException(FfiErrorCodec.decode(__boltffiErrorReader));
+            }
+        }
+        finally {
+            _module.freeAlloc(__boltffi_bytes_allocation);
+        }
     }
 }
 StreamEngine._typeName = "StreamEngine";

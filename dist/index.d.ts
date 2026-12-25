@@ -62,6 +62,10 @@ export declare class StreamEngine extends MetadataBase<FfiStreamEngine> {
     step(ticks: TableInput): Table;
     /** Return a reusable Plan handle sharing this engine's compiled execution graph. */
     plan(): Plan;
+    /** Serialize all committed streaming state to a byte-deterministic binary snapshot. */
+    dumps(): Uint8Array;
+    /** Atomically validate and restore streaming state from a binary snapshot. */
+    loads(data: Uint8Array): void;
 }
 /** Stateful live engine with single-entity put previews, cross-section commit, and full-tick step. */
 export declare class LiveEngine extends MetadataBase<FfiLiveEngine> {
@@ -88,6 +92,10 @@ export declare class LiveEngine extends MetadataBase<FfiLiveEngine> {
     /** Return a reusable Plan handle sharing this engine's compiled execution graph. */
     plan(): Plan;
     get numEntities(): bigint;
+    /** Serialize all committed live-engine state to a byte-deterministic binary snapshot. */
+    dumps(): Uint8Array;
+    /** Atomically validate and restore live-engine state from a committed binary snapshot. */
+    loads(data: Uint8Array): void;
 }
 /** Compile a RingState script directly into a StreamEngine. */
 export declare function stream(script: string, options?: CompileOptions): StreamEngine;

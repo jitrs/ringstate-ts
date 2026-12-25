@@ -146,6 +146,8 @@ export declare class LiveEngine extends BoltFFIHandle {
     commitAt(ts: bigint): Uint8Array;
     step(ipcBytes: Uint8Array): Uint8Array;
     numEntities(): bigint;
+    dumps(): Uint8Array;
+    loads(bytes: Uint8Array): void;
     inputSchemaIpc(): Uint8Array;
     outputSchemaIpc(): Uint8Array;
     entityCol(): string;
@@ -179,6 +181,8 @@ export declare class StreamEngine extends BoltFFIHandle {
     entityCol(): string;
     timeCol(): string;
     plan(): Plan;
+    dumps(): Uint8Array;
+    loads(bytes: Uint8Array): void;
 }
 export declare function compile(script: string, options: CompileOptions | null): Plan;
 export declare function lspAnalyze(script: string): Array<LspDiagnostic>;

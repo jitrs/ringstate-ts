@@ -880,6 +880,80 @@ export alpha = ($close - dv.ma2) + fill_null(sector_idx.mom, 0.0) + fill_null(bi
     vgPlan.free();
   }
 
+  // 12. Deterministic state snapshots (dumps / loads) on StreamEngine & LiveEngine
+  {
+    const ckptScript = `
+schema {
+    timestamp: Int64
+    symbol: String
+    close: Float64
+}
+key entity = "symbol"
+key time = "timestamp"
+export ema = ewm_mean($close, span = 4).over("symbol")
+export ma = rolling_mean($close, 3).over("symbol")
+export rk = rank(ema).over("timestamp")
+`;
+    const plan = compile(ckptScript);
+    const makeSlice = (start, end) => {
+      const ts = [];
+      const syms = [];
+      const closes = [];
+      for (let t = start; t <= end; t++) {
+        ts.push(BigInt(t), BigInt(t));
+        syms.push("A", "B");
+        closes.push(10.0 + t * 1.25, 20.0 + t * 0.75);
+      }
+      return {
+        timestamp: BigInt64Array.from(ts),
+        symbol: syms,
+        close: Float64Array.from(closes),
+      };
+    };
+
+    const refEng = StreamEngine.build(plan);
+    const refOut = refEng.step(makeSlice(1, 8));
+    refEng.free();
+
+    const s1 = StreamEngine.build(plan);
+    s1.step(makeSlice(1, 4));
+    const blobS = s1.dumps();
+    assert.ok(blobS instanceof Uint8Array && blobS.length > 29);
+    assert.deepStrictEqual(blobS, s1.dumps());
+    const s2 = StreamEngine.build(plan);
+    s2.loads(blobS);
+    const tailS = s2.step(makeSlice(5, 8));
+    assert.deepStrictEqual(
+      colValues(tailS, "ema"),
+      colValues(refOut, "ema").slice(8),
+    );
+    assert.deepStrictEqual(
+      colValues(tailS, "rk"),
+      colValues(refOut, "rk").slice(8),
+    );
+    s1.free();
+    s2.free();
+
+    const l1 = LiveEngine.build(plan);
+    l1.step(makeSlice(1, 4));
+    const blobL = l1.dumps();
+    assert.deepStrictEqual(blobL, l1.dumps());
+    l1.put({ timestamp: 5n, symbol: "A", close: 16.25 });
+    assert.throws(() => l1.dumps(), RingStateError);
+
+    const l2 = LiveEngine.build(plan);
+    assert.throws(() => l2.loads(blobL.slice(0, -1)), RingStateError);
+    l2.loads(blobL);
+    const tailL = l2.step(makeSlice(5, 8));
+    assert.deepStrictEqual(
+      colValues(tailL, "ema"),
+      colValues(refOut, "ema").slice(8),
+    );
+    l1.free();
+    l2.free();
+    plan.free();
+  }
+
   console.log("ringstate-ts test_core: ALL CHECKS PASSED");
 }
 

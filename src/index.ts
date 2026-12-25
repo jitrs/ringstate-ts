@@ -787,6 +787,16 @@ export class StreamEngine extends MetadataBase<FfiStreamEngine> {
   plan(): Plan {
     return new Plan(this._inner.plan());
   }
+
+  /** Serialize all committed streaming state to a byte-deterministic binary snapshot. */
+  dumps(): Uint8Array {
+    return wrapError(() => this._inner.dumps());
+  }
+
+  /** Atomically validate and restore streaming state from a binary snapshot. */
+  loads(data: Uint8Array): void {
+    wrapError(() => this._inner.loads(data));
+  }
 }
 
 /** Stateful live engine with single-entity put previews, cross-section commit, and full-tick step. */
@@ -872,6 +882,16 @@ export class LiveEngine extends MetadataBase<FfiLiveEngine> {
 
   get numEntities(): bigint {
     return wrapError(() => this._inner.numEntities());
+  }
+
+  /** Serialize all committed live-engine state to a byte-deterministic binary snapshot. */
+  dumps(): Uint8Array {
+    return wrapError(() => this._inner.dumps());
+  }
+
+  /** Atomically validate and restore live-engine state from a committed binary snapshot. */
+  loads(data: Uint8Array): void {
+    wrapError(() => this._inner.loads(data));
   }
 }
 
